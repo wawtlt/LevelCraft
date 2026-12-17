@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { MAX_ZOOM, MIN_ZOOM, zoomOf } from '@/core/geometry/viewport';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { useViewportStore } from '@/features/canvas/viewportStore';
@@ -25,7 +26,9 @@ export function TopToolbar() {
   const toggleGrid = useUiStore((s) => s.toggleGrid);
   const snapToGrid = useUiStore((s) => s.snapToGrid);
   const toggleSnap = useUiStore((s) => s.toggleSnap);
-  const scale = useViewportStore((s) => s.viewport.scale);
+  const zoom = useViewportStore((s) => zoomOf(s.viewport));
+  const zoomStep = useViewportStore((s) => s.zoomStep);
+  const resetView = useViewportStore((s) => s.resetView);
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line bg-panel px-2">
@@ -65,13 +68,20 @@ export function TopToolbar() {
       <IconButton icon="magnet" label={t('toolbar.snap')} active={snapToGrid} onClick={toggleSnap} />
 
       <Divider />
-      <span
-        className="w-12 text-center font-mono text-xs text-fg-muted tabular-nums"
-        title={t('toolbar.zoom')}
-        aria-label={t('toolbar.zoom')}
-      >
-        {Math.round(scale * 100)}%
-      </span>
+      <div role="group" aria-label={t('toolbar.zoom')} className="flex items-center">
+        <IconButton icon="minus" label={t('toolbar.zoomOut')} onClick={() => zoomStep(-1)} disabled={zoom <= MIN_ZOOM} />
+        <button
+          type="button"
+          onClick={resetView}
+          title={t('toolbar.resetView')}
+          aria-label={t('toolbar.resetView')}
+          data-testid="zoom-level"
+          className="h-7 w-12 rounded-md text-center font-mono text-xs text-fg-muted tabular-nums hover:bg-panel-raised hover:text-fg"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <IconButton icon="plus" label={t('toolbar.zoomIn')} onClick={() => zoomStep(1)} disabled={zoom >= MAX_ZOOM} />
+      </div>
 
       <Divider />
       <label className="flex items-center gap-1.5 pr-1 text-fg-muted">

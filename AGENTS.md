@@ -44,7 +44,8 @@ src/
     export/       PNG / SVG export
   hooks/          Generic React hooks
   i18n/           i18next setup and locale messages (en, ja)
-  stores/         App-wide UI state (Zustand)
+  lib/            Small UI-side helpers (formatting, colors)
+  stores/         App-wide state (Zustand): projectStore (document), uiStore (UI only)
   styles/         Global CSS (Tailwind) and theme tokens shared with Konva
 tests/e2e/        Playwright specs
 docs/             Architecture and design notes

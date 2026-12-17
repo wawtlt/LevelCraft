@@ -8,6 +8,7 @@ const PATHS = {
   grid: 'M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18',
   magnet: 'M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3zM6 7h4M14 7h4',
   plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   objects: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',

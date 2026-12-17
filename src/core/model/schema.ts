@@ -1,0 +1,102 @@
+import { z } from 'zod';
+
+/**
+ * Project document schema.
+ *
+ * Version 1 is still unstable: it may change without a migration until the first public
+ * release. After that, every breaking change bumps SCHEMA_VERSION and adds a migration.
+ */
+export const SCHEMA_VERSION = 1;
+
+const Id = z.string().min(1);
+const Finite = z.number();
+const Positive = z.number().positive();
+const HexColor = z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, 'Expected #RRGGBB or #RRGGBBAA');
+
+/**
+ * A floor (level) of the building.
+ * `id` is immutable and is the only thing other data refers to.
+ * `name` is a free display label ("B1F", "1F", "RF", ...): renaming never breaks references.
+ * `level` is the vertical position: 0 = ground, negative = basement, positive = above.
+ */
+export const FloorSchema = z.object({
+  id: Id,
+  name: z.string(),
+  level: z.number().int(),
+});
+
+/**
+ * A placed object. Position is the **center** in logical map units (fractions allowed),
+ * size is in map units, rotation is in degrees, clockwise (y axis points down).
+ */
+export const MapObjectSchema = z.object({
+  id: Id,
+  floorId: Id,
+  kind: z.literal('rect'),
+  name: z.string(),
+  x: Finite,
+  y: Finite,
+  width: Positive,
+  height: Positive,
+  rotation: Finite,
+  fill: HexColor,
+  /** Free-form, engine-specific data. LevelCraft never interprets it. */
+  properties: z.record(z.string(), z.unknown()),
+});
+
+export const GridSettingsSchema = z.object({
+  /** Grid cell size in map units. */
+  size: Positive,
+});
+
+export const ProjectSchema = z
+  .object({
+    schemaVersion: z.literal(SCHEMA_VERSION),
+    id: Id,
+    name: z.string(),
+    grid: GridSettingsSchema,
+    floors: z.array(FloorSchema).min(1),
+    objects: z.array(MapObjectSchema),
+  })
+  .superRefine((project, ctx) => {
+    const floorIds = new Set<string>();
+    project.floors.forEach((floor, index) => {
+      if (floorIds.has(floor.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate floor id "${floor.id}"`, path: ['floors', index, 'id'] });
+      }
+      floorIds.add(floor.id);
+    });
+
+    const objectIds = new Set<string>();
+    project.objects.forEach((object, index) => {
+      if (objectIds.has(object.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate object id "${object.id}"`, path: ['objects', index, 'id'] });
+      }
+      objectIds.add(object.id);
+      if (!floorIds.has(object.floorId)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Object refers to unknown floor "${object.floorId}"`,
+          path: ['objects', index, 'floorId'],
+        });
+      }
+    });
+  });
+
+export type Floor = z.infer<typeof FloorSchema>;
+export type MapObject = z.infer<typeof MapObjectSchema>;
+export type MapObjectKind = MapObject['kind'];
+export type GridSettings = z.infer<typeof GridSettingsSchema>;
+export type Project = z.infer<typeof ProjectSchema>;
+
+export type ParseResult = { ok: true; project: Project } | { ok: false; errors: string[] };
+
+/** Validates untrusted data (imported JSON, stored data) as a project document. */
+export function parseProject(data: unknown): ParseResult {
+  const result = ProjectSchema.safeParse(data);
+  if (result.success) return { ok: true, project: result.data };
+  return {
+    ok: false,
+    errors: result.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),
+  };
+}

@@ -21,6 +21,9 @@ export const ja: Messages = {
     grid: 'グリッド表示',
     snap: 'グリッドにスナップ',
     zoom: 'ズーム',
+    zoomIn: '拡大',
+    zoomOut: '縮小',
+    resetView: '表示をリセット (100%)',
     language: '言語',
   },
   floors: {
@@ -30,7 +33,15 @@ export const ja: Messages = {
   },
   objects: {
     title: 'オブジェクト',
-    empty: 'この階層にオブジェクトはありません。',
+    empty: 'この階層にオブジェクトはありません。矩形ツール (R) を選んでキャンバス上をドラッグしてください。',
+  },
+  objectKinds: {
+    rect: '矩形',
+  },
+  status: {
+    grid: 'グリッド {{size}}',
+    snapOn: 'スナップ ON（Alt で一時解除）',
+    snapOff: 'スナップ OFF',
   },
   properties: {
     title: 'プロパティ',

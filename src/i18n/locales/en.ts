@@ -23,6 +23,9 @@ export const en = {
     grid: 'Show grid',
     snap: 'Snap to grid',
     zoom: 'Zoom',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    resetView: 'Reset view (100%)',
     language: 'Language',
   },
   floors: {
@@ -32,7 +35,15 @@ export const en = {
   },
   objects: {
     title: 'Objects',
-    empty: 'No objects on this floor.',
+    empty: 'No objects on this floor. Pick the Rectangle tool (R) and drag on the canvas.',
+  },
+  objectKinds: {
+    rect: 'Rectangle',
+  },
+  status: {
+    grid: 'Grid {{size}}',
+    snapOn: 'Snap on (Alt: off)',
+    snapOff: 'Snap off',
   },
   properties: {
     title: 'Properties',

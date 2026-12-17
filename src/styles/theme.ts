@@ -7,4 +7,7 @@ export const canvasTheme = {
   gridMinor: '#1a1e26',
   gridMajor: '#262c38',
   gridOrigin: '#3b4a66',
+  objectFillAlpha: 0.28,
+  draftStroke: '#7aa9ff',
+  draftFill: '#4c8dff1f',
 } as const;

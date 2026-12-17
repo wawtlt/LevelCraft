@@ -1,10 +1,17 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Layer, Line, Stage } from 'react-konva';
+import { Layer, Line, Rect, Stage } from 'react-konva';
+import type { CenterRect } from '@/core/geometry/types';
+import { objectsOnFloor } from '@/core/model/project';
+import { nextObjectName } from '@/features/objects/naming';
 import { useElementSize } from '@/hooks/useElementSize';
+import { withAlpha } from '@/lib/format';
+import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore } from '@/stores/uiStore';
 import { canvasTheme } from '@/styles/theme';
+import { CanvasStatusBar } from './CanvasStatusBar';
 import { computeGridLines, type GridLineKind } from './grid';
+import { useCanvasInteraction } from './useCanvasInteraction';
 import { GRID_MAJOR_EVERY, useViewportStore } from './viewportStore';
 
 const GRID_STROKE: Record<GridLineKind, string> = {
@@ -16,13 +23,39 @@ const GRID_STROKE: Record<GridLineKind, string> = {
 /** Align a 1px line to the pixel grid so it renders crisp. */
 const crisp = (position: number) => Math.round(position) + 0.5;
 
+const centered = (rect: CenterRect) => ({
+  x: rect.x,
+  y: rect.y,
+  width: rect.width,
+  height: rect.height,
+  offsetX: rect.width / 2,
+  offsetY: rect.height / 2,
+});
+
 export function MapCanvas() {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const { width, height } = useElementSize(containerRef);
   const viewport = useViewportStore((s) => s.viewport);
-  const gridSize = useViewportStore((s) => s.gridSize);
+  const setCanvasSize = useViewportStore((s) => s.setCanvasSize);
   const showGrid = useUiStore((s) => s.showGrid);
+  const project = useProjectStore((s) => s.project);
+  const activeFloorId = useProjectStore((s) => s.activeFloorId);
+  const addRect = useProjectStore((s) => s.addRect);
+
+  useEffect(() => setCanvasSize(width, height), [setCanvasSize, width, height]);
+
+  const onPlace = useCallback(
+    (rect: CenterRect) => {
+      const names = useProjectStore.getState().project.objects.map((o) => o.name);
+      addRect(rect, nextObjectName(t('objectKinds.rect'), names));
+    },
+    [addRect, t],
+  );
+
+  const { draft, cursor, handlers } = useCanvasInteraction(containerRef, onPlace);
+
+  const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
 
   const grid = useMemo(
     () =>
@@ -33,11 +66,11 @@ export function MapCanvas() {
             offsetX: viewport.offsetX,
             offsetY: viewport.offsetY,
             scale: viewport.scale,
-            cellSize: gridSize,
+            cellSize: project.grid.size,
             majorEvery: GRID_MAJOR_EVERY,
           })
         : null,
-    [showGrid, width, height, viewport, gridSize],
+    [showGrid, width, height, viewport, project.grid.size],
   );
 
   return (
@@ -46,10 +79,12 @@ export function MapCanvas() {
       role="region"
       aria-label={t('canvas.label')}
       data-testid="map-canvas"
-      className="absolute inset-0 overflow-hidden bg-canvas"
+      className="absolute inset-0 touch-none overflow-hidden bg-canvas"
+      style={{ cursor }}
+      {...handlers}
     >
       {width > 0 && height > 0 && (
-        <Stage width={width} height={height}>
+        <Stage width={width} height={height} listening={false}>
           <Layer listening={false}>
             {grid?.vertical.map((line) => (
               <Line
@@ -70,8 +105,41 @@ export function MapCanvas() {
               />
             ))}
           </Layer>
+
+          {/* World layer: children use map units; the layer transform applies the viewport. */}
+          <Layer
+            listening={false}
+            x={viewport.offsetX}
+            y={viewport.offsetY}
+            scaleX={viewport.scale}
+            scaleY={viewport.scale}
+          >
+            {objects.map((object) => (
+              <Rect
+                key={object.id}
+                {...centered(object)}
+                rotation={object.rotation}
+                fill={withAlpha(object.fill, canvasTheme.objectFillAlpha)}
+                stroke={object.fill}
+                strokeWidth={1}
+                strokeScaleEnabled={false}
+                perfectDrawEnabled={false}
+              />
+            ))}
+            {draft && (
+              <Rect
+                {...centered(draft)}
+                fill={canvasTheme.draftFill}
+                stroke={canvasTheme.draftStroke}
+                strokeWidth={1}
+                strokeScaleEnabled={false}
+                dash={[5, 4]}
+              />
+            )}
+          </Layer>
         </Stage>
       )}
+      <CanvasStatusBar />
     </div>
   );
 }
