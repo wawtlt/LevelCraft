@@ -16,6 +16,8 @@ import {
   ZONE_DASH_PX,
 } from '@/features/objectTypes/typeStyle';
 import { layoutLinks } from '@/features/links/linkLayout';
+import { routeSegments } from '@/core/model/routes';
+import { ARROW_SIZE, MIN_ARROW_SEGMENT, ROUTE_WIDTH, START_DOT_RADIUS } from '@/features/routes/routeStyle';
 import { LINE_DASH, LINK_LABEL_FONT, MIN_LABELED_LENGTH } from '@/features/links/linkStyle';
 import {
   categoryWidth,
@@ -154,6 +156,12 @@ export function projectExportBounds(project: Project, padding = EXPORT_PADDING, 
     for (const stop of connection.stops) {
       xs.push(stop.x);
       ys.push(stop.y);
+    }
+  }
+  for (const route of project.routes) {
+    for (const point of route.points) {
+      xs.push(point.x);
+      ys.push(point.y);
     }
   }
   if (xs.length === 0) return DEFAULT_BOUNDS;
@@ -297,6 +305,46 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     return overlay ? `${object}<g class="object-overlay" data-for="${escapeXml(o.id)}">${overlay}</g>` : object;
   });
 
+  // Routes: polyline / polygon, direction chevrons in the middle of long segments, start dot, name.
+  const routes = project.routes
+    .filter((r) => r.floorId === floor.id)
+    .map((route) => {
+      const dash = LINE_DASH[route.style];
+      const points = route.points.map((p) => `${num(p.x)},${num(p.y)}`).join(' ');
+      const tag = route.closed && route.points.length > 2 ? 'polygon' : 'polyline';
+      const parts = [
+        `<${tag} points="${points}" fill="none" stroke="${route.color}" stroke-width="${num(ROUTE_WIDTH / px)}" stroke-linecap="round" stroke-linejoin="round"` +
+          `${dash ? ` stroke-dasharray="${dash.map((d) => num(d / px)).join(' ')}"` : ''}/>`,
+      ];
+      if (route.arrow) {
+        const size = ARROW_SIZE / px;
+        for (const [a, z] of routeSegments(route)) {
+          const length = Math.hypot(z.x - a.x, z.y - a.y);
+          if (length * px < MIN_ARROW_SEGMENT) continue;
+          const d = { x: (z.x - a.x) / length, y: (z.y - a.y) / length };
+          const tip = { x: (a.x + z.x) / 2 + (d.x * size) / 2, y: (a.y + z.y) / 2 + (d.y * size) / 2 };
+          const back = { x: tip.x - d.x * size, y: tip.y - d.y * size };
+          const w = size * 0.7;
+          parts.push(
+            `<path class="arrow" d="M${num(back.x - d.y * w)} ${num(back.y + d.x * w)}L${num(tip.x)} ${num(tip.y)}L${num(back.x + d.y * w)} ${num(back.y - d.x * w)}" ` +
+              `fill="none" stroke="${route.color}" stroke-width="${num(2 / px)}" stroke-linecap="round" stroke-linejoin="round"/>`,
+          );
+        }
+      }
+      const start = route.points[0]!;
+      parts.push(`<circle cx="${num(start.x)}" cy="${num(start.y)}" r="${num(START_DOT_RADIUS / px)}" fill="${route.color}"/>`);
+      if (route.name) {
+        parts.push(
+          `<text x="${num(start.x)}" y="${num(start.y - 10 / px)}" font-size="${num(LINK_LABEL_FONT / px)}" text-anchor="middle" fill="${route.color}">${escapeXml(route.name)}</text>`,
+        );
+      }
+      const description = route.description ? `<desc>${escapeXml(route.description)}</desc>` : '';
+      return (
+        `<g data-route-id="${escapeXml(route.id)}" data-kind="${route.kind}" data-name="${escapeXml(route.name)}"${route.closed ? ' data-closed="true"' : ''}>` +
+        `<title>${escapeXml(route.name)}</title>${description}${parts.join('')}</g>`
+      );
+    });
+
   let annotations = '';
   if (options.annotations) {
     const floorNames = new Map(project.floors.map((f) => [f.id, f.name]));
@@ -379,6 +427,7 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     defs.length > 0 ? `<defs>${defs.join('')}</defs>` : '',
     options.grid ? gridLines(project, b, px) : '',
     `<g id="objects">${objects.join('')}</g>`,
+    routes.length > 0 ? `<g id="routes">${routes.join('')}</g>` : '',
     `<g id="connections">${links.join('')}${markers.join('')}</g>`,
     annotations,
     title,

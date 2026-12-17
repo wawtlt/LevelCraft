@@ -221,6 +221,16 @@ export function TypeEditorDialog() {
           <FieldRow label={t('typeEditor.color')}>
             <SwatchField label={t('typeEditor.color')} value={type.color} colors={TYPE_COLORS} onCommit={(color) => update({ color })} />
           </FieldRow>
+          <label className="flex items-center gap-2 text-xs text-fg-muted">
+            <input
+              type="checkbox"
+              data-testid="type-blocks-sight"
+              checked={type.blocksSight}
+              onChange={(e) => update({ blocksSight: e.target.checked })}
+              className="accent-accent"
+            />
+            {t('typeEditor.blocksSight')}
+          </label>
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] text-fg-muted">{t('typeEditor.icon')}</span>
             <div role="group" aria-label={t('typeEditor.icon')} className="flex flex-wrap gap-1">

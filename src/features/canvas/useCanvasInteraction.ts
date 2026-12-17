@@ -8,17 +8,28 @@ import {
   type ResizeHandle,
 } from '@/core/geometry/transform';
 import type { CenterRect, Point } from '@/core/geometry/types';
-import { screenToWorld, wheelZoomFactor } from '@/core/geometry/viewport';
+import { screenToWorld, wheelZoomFactor, worldToScreen } from '@/core/geometry/viewport';
+import { insertRoutePoint, moveRoutePoint } from '@/core/model/routes';
 import { translateItems, updateObject, type ItemRefs } from '@/core/model/edit';
 import { noteRect, sameEnd, updateNote } from '@/core/model/notes';
 import type { LinkEnd, MapObject, Note } from '@/core/model/schema';
 import { focusItem } from '@/features/links/focus';
 import { clickRect, dragRect, isClick, type PlacementOptions } from '@/features/objects/placement';
-import { hitLinkable, hitTest, itemsInBounds, moveAnchor, resizeCursor, type Hit } from '@/features/selection/hitTest';
+import {
+  HIT_SLOP,
+  hitLinkable,
+  hitTest,
+  itemsInBounds,
+  moveAnchor,
+  resizeCursor,
+  ROUTE_POINT_RADIUS,
+  type Hit,
+} from '@/features/selection/hitTest';
 import {
   isLinkSelected,
   isNoteSelected,
   isObjectSelected,
+  isRouteSelected,
   isStopSelected,
   mergeItems,
   useSelectionStore,
@@ -52,6 +63,11 @@ type Gesture =
   /** A click that already did its work on pointer down (fold a note, focus a far end). */
   | { type: 'none'; pointerId: number }
   | { type: 'rotate'; pointerId: number; startScreen: Point; object: MapObject; moved: boolean }
+  | { type: 'routePoint'; pointerId: number; startScreen: Point; routeId: string; index: number; moved: boolean }
+  | { type: 'routeInsert'; pointerId: number; startScreen: Point; routeId: string; index: number; moved: boolean }
+  /** Route tool: a click adds a point to the route being drawn. */
+  | { type: 'routeClick'; pointerId: number; startScreen: Point }
+  | { type: 'measure'; pointerId: number; startScreen: Point; from: Point }
   | { type: 'marquee'; pointerId: number; startScreen: Point; startWorld: Point; additive: boolean; base: ItemRefs };
 
 export type CanvasCursor = string;
@@ -66,6 +82,9 @@ function placementOptions(altKey: boolean): PlacementOptions {
 
 function hitItems(hit: Hit): ItemRefs {
   if (hit.type === 'stop') return { objectIds: [], stops: [hit.ref] };
+  if (hit.type === 'route' || hit.type === 'routePoint' || hit.type === 'routeInsert') {
+    return { objectIds: [], stops: [], routeIds: [hit.routeId] };
+  }
   if (hit.type === 'note' || hit.type === 'noteToggle' || hit.type === 'noteResize') {
     return { objectIds: [], stops: [], noteIds: [hit.noteId] };
   }
@@ -77,6 +96,7 @@ function isHitSelected(selection: ItemRefs, hit: Hit): boolean {
   if (hit.type === 'stop') return isStopSelected(selection, hit.ref);
   if (hit.type === 'note' || hit.type === 'noteToggle' || hit.type === 'noteResize') return isNoteSelected(selection, hit.noteId);
   if (hit.type === 'link' || hit.type === 'farEnd') return isLinkSelected(selection, hit.linkId);
+  if (hit.type === 'route' || hit.type === 'routePoint' || hit.type === 'routeInsert') return isRouteSelected(selection, hit.routeId);
   return isObjectSelected(selection, hit.objectId);
 }
 
@@ -104,6 +124,8 @@ function cursorForHit(hit: Hit | null): CanvasCursor {
   }
   if (hit.type === 'noteResize') return resizeCursor(hit.handle, 0);
   if (hit.type === 'link' || hit.type === 'farEnd' || hit.type === 'noteToggle') return 'pointer';
+  if (hit.type === 'routePoint') return 'grab';
+  if (hit.type === 'routeInsert') return 'copy';
   return 'move';
 }
 
@@ -118,6 +140,22 @@ export interface CanvasActions {
   onPlaceNote: (rect: CenterRect | null, at: Point) => void;
   /** Link tool: a line was drawn from one item to another. */
   onCreateLink: (from: LinkEnd, to: LinkEnd) => void;
+  /** Route tool: a route was finished (2+ distinct points). */
+  onCreateRoute: (points: Point[], closed: boolean) => void;
+  /** Select tool: a point of the selected route was double-clicked. */
+  onRemoveRoutePoint: (routeId: string, index: number) => void;
+}
+
+/** Route being drawn with the route tool: its points and the pointer (rubber band), world units. */
+export interface RouteDraft {
+  points: Point[];
+  pointer: Point | null;
+}
+
+/** Measure tool: the measured line, world units. */
+export interface Measurement {
+  from: Point;
+  to: Point;
 }
 
 /** Line being drawn with the link tool, in world coordinates. */
@@ -148,6 +186,13 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
   /** Link tool: source picked with a click, waiting for the click on the target. */
   const pendingLink = useRef<LinkEnd | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  const [routeDraft, setRouteDraftState] = useState<RouteDraft | null>(null);
+  const routeDraftRef = useRef<RouteDraft | null>(null);
+  const setRouteDraft = useCallback((next: RouteDraft | null) => {
+    routeDraftRef.current = next;
+    setRouteDraftState(next);
+  }, []);
+  const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [panning, setPanning] = useState(false);
   const [hoverCursor, setHoverCursor] = useState<CanvasCursor>('default');
   const [dragCursor, setDragCursor] = useState<CanvasCursor | null>(null);
@@ -185,6 +230,35 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     resetGesture();
   }, [resetGesture]);
 
+  /** Finishes the route being drawn (needs 2+ distinct points), or drops it. */
+  const finishRoute = useCallback(
+    (closed = false) => {
+      const points = routeDraftRef.current?.points ?? [];
+      setRouteDraft(null);
+      if (points.length >= 2) actions.onCreateRoute(points, closed && points.length >= 3);
+    },
+    [actions, setRouteDraft],
+  );
+
+  /** Route tool click: adds a point; clicking the first point again closes the route. */
+  const addRoutePoint = (screen: Point, altKey: boolean) => {
+    const viewport = useViewportStore.getState().viewport;
+    const options = placementOptions(altKey);
+    const point = snapPoint(screenToWorld(viewport, screen), options.gridSize, options.snap);
+    const points = routeDraftRef.current?.points ?? [];
+    const near = (p: Point) => {
+      const s = worldToScreen(viewport, p);
+      return Math.hypot(s.x - screen.x, s.y - screen.y) <= ROUTE_POINT_RADIUS + HIT_SLOP;
+    };
+    if (points.length >= 3 && near(points[0]!)) {
+      finishRoute(true);
+      return;
+    }
+    // A repeated click on the last point (the second click of a double-click) adds nothing.
+    if (points.length > 0 && near(points[points.length - 1]!)) return;
+    setRouteDraft({ points: [...points, point], pointer: point });
+  };
+
   const startSelectGesture = (e: PointerEvent<HTMLDivElement>, screen: Point): Gesture => {
     const selectionStore = useSelectionStore.getState();
     const { project } = useProjectStore.getState();
@@ -201,6 +275,9 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     if (hit?.type === 'noteResize') {
       const note = project.notes.find((n) => n.id === hit.noteId)!;
       return { ...base, type: 'noteResize', note, handle: hit.handle, moved: false };
+    }
+    if (hit?.type === 'routePoint' || hit?.type === 'routeInsert') {
+      return { ...base, type: hit.type, routeId: hit.routeId, index: hit.index, moved: false };
     }
     if (hit?.type === 'farEnd') {
       focusItem(hit.end);
@@ -268,6 +345,12 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
       } else {
         return;
       }
+    } else if (e.button === 0 && tool === 'route') {
+      gesture.current = { type: 'routeClick', pointerId: e.pointerId, startScreen: screen };
+    } else if (e.button === 0 && tool === 'measure') {
+      const options = placementOptions(e.altKey);
+      const from = snapPoint(screenToWorld(useViewportStore.getState().viewport, screen), options.gridSize, options.snap);
+      gesture.current = { type: 'measure', pointerId: e.pointerId, startScreen: screen, from };
     } else if (e.button === 0 && tool === 'select') {
       gesture.current = startSelectGesture(e, screen);
     } else {
@@ -287,6 +370,15 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     const g = gesture.current;
     if (!g) {
       const { activeTool: tool, spacePan: space } = useUiStore.getState();
+      if (tool === 'route') {
+        const draftNow = routeDraftRef.current;
+        if (draftNow) {
+          const options = placementOptions(e.altKey);
+          setRouteDraft({ ...draftNow, pointer: snapPoint(world, options.gridSize, options.snap) });
+        }
+        setHoverCursor('crosshair');
+        return;
+      }
       if (tool === 'link') {
         const target = hitLinkable(screen, hitContext());
         setHoverCursor(target ? 'pointer' : 'crosshair');
@@ -347,6 +439,23 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         projectStore.updateLive((base) => updateNote(base, g.note.id, { x: r.x, y: r.y, width: r.width, height: r.height }));
         break;
       }
+      case 'routePoint':
+      case 'routeInsert': {
+        if (!g.moved && isClick(g.startScreen, screen)) return;
+        if (!g.moved) {
+          g.moved = true;
+          projectStore.beginLive();
+          setDragCursor('grabbing');
+        }
+        const point = snapPoint(world, options.gridSize, options.snap);
+        projectStore.updateLive((base) =>
+          g.type === 'routePoint' ? moveRoutePoint(base, g.routeId, g.index, point) : insertRoutePoint(base, g.routeId, g.index, point),
+        );
+        break;
+      }
+      case 'measure':
+        setMeasurement({ from: g.from, to: snapPoint(world, options.gridSize, options.snap) });
+        break;
       case 'link': {
         if (!g.moved && isClick(g.startScreen, screen)) return;
         g.moved = true;
@@ -368,6 +477,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         break;
       case 'point':
       case 'none':
+      case 'routeClick':
         break;
     }
   };
@@ -398,6 +508,20 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         const target = hitLinkable(screen, hitContext());
         if (target && !sameEnd(target, g.from)) actions.onCreateLink(g.from, target);
       }
+    } else if (g.type === 'routeClick') {
+      if (isClick(g.startScreen, screen)) addRoutePoint(screen, e.altKey);
+    } else if (g.type === 'measure') {
+      if (isClick(g.startScreen, screen)) setMeasurement(null);
+    } else if (g.type === 'routeInsert' && !g.moved) {
+      // A click on a segment's middle handle adds a point there.
+      const route = useProjectStore.getState().project.routes.find((r) => r.id === g.routeId);
+      const a = route?.points[g.index - 1];
+      const b = route?.points[g.index % (route?.points.length ?? 1)];
+      if (a && b) {
+        const store = useProjectStore.getState();
+        store.beginLive();
+        store.updateLive((base) => insertRoutePoint(base, g.routeId, g.index, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
+      }
     } else if (g.type === 'point') {
       // A drag is not a click: ignore it so an accidental drag never places a stop.
       if (isClick(g.startScreen, screen)) {
@@ -410,6 +534,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         if (g.hit.type === 'stop') selectionStore.toggleStop(g.hit.ref);
         else if (g.hit.type === 'object') selectionStore.toggleObject(g.hit.objectId);
         else if (g.hit.type === 'note') selectionStore.toggleNote(g.hit.noteId);
+        else if (g.hit.type === 'route') selectionStore.toggleRoute(g.hit.routeId);
       } else if (!e.shiftKey) {
         selectionStore.select(hitItems(g.hit));
       }
@@ -445,6 +570,25 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     return () => element.removeEventListener('wheel', onWheel);
   }, [containerRef, localPoint]);
 
+  // Route tool keys: Enter finishes the route, Backspace removes its last point, Escape drops it.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const draftNow = routeDraftRef.current;
+      if (!draftNow || useUiStore.getState().activeTool !== 'route') return;
+      if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.key === 'Enter') finishRoute(false);
+      else if (e.key === 'Escape') setRouteDraft(null);
+      else if (e.key === 'Backspace' || e.key === 'Delete') {
+        const points = draftNow.points.slice(0, -1);
+        setRouteDraft(points.length === 0 ? null : { ...draftNow, points });
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation(); // not also a selection shortcut
+    };
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
+  }, [finishRoute, setRouteDraft]);
+
   // Escape cancels the current gesture (drawing, moving, resizing, rotating, box selection).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -454,7 +598,11 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         cancelGesture();
         return;
       }
-      if (e.key !== 'Escape' || !g || g.type === 'pan' || g.type === 'point' || g.type === 'none') return;
+      if (e.key === 'Escape' && !g && useUiStore.getState().activeTool === 'measure') {
+        setMeasurement(null);
+        return;
+      }
+      if (e.key !== 'Escape' || !g || g.type === 'pan' || g.type === 'point' || g.type === 'none' || g.type === 'routeClick') return;
       e.stopImmediatePropagation(); // do not also clear the selection
       cancelGesture();
     };
@@ -462,25 +610,54 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, [cancelGesture]);
 
-  // Changing tools mid-gesture keeps what was done so far; a half-made link is dropped.
+  // Changing tools mid-gesture keeps what was done so far; a half-made link is dropped. A route
+  // being drawn is finished (when it has two points), a measurement cleared.
   useEffect(() => {
     pendingLink.current = null;
     setLinkDraft(null);
     if (gesture.current && gesture.current.type !== 'pan') endGesture();
-  }, [activeTool, endGesture]);
+    if (activeTool !== 'route' && routeDraftRef.current) finishRoute(false);
+    if (activeTool !== 'measure') setMeasurement(null);
+  }, [activeTool, endGesture, finishRoute]);
+
+  // Another floor: the measurement and a route being drawn belong to the old one.
+  const activeFloorId = useProjectStore((s) => s.activeFloorId);
+  useEffect(() => {
+    setMeasurement(null);
+    setRouteDraft(null);
+  }, [activeFloorId, setRouteDraft]);
+
+  /** Double-click: finishes a route being drawn; on a point of the selected route, deletes it. */
+  const onDoubleClick = (e: { clientX: number; clientY: number }) => {
+    const tool = useUiStore.getState().activeTool;
+    if (tool === 'route') {
+      finishRoute(false);
+      return;
+    }
+    if (tool !== 'select') return;
+    const hit = currentHit(localPoint(e));
+    if (hit?.type === 'routePoint') actions.onRemoveRoutePoint(hit.routeId, hit.index);
+  };
 
   let cursor: CanvasCursor = 'default';
   if (panning) cursor = 'grabbing';
   else if (spacePan || activeTool === 'pan') cursor = 'grab';
-  else if (activeTool === 'rect' || activeTool === 'connect' || activeTool === 'note') cursor = 'crosshair';
+  else if (activeTool === 'rect' || activeTool === 'connect' || activeTool === 'note' || activeTool === 'route' || activeTool === 'measure') {
+    cursor = 'crosshair';
+  }
   else if (activeTool === 'select' || activeTool === 'link') cursor = dragCursor ?? hoverCursor;
 
   return {
     draft,
     linkDraft,
     marquee,
+    routeDraft,
+    measurement,
+    finishRoute,
+    cancelRoute: () => setRouteDraft(null),
     cursor,
     handlers: {
+      onDoubleClick,
       onPointerDown,
       onPointerMove,
       onPointerUp,

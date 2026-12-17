@@ -7,6 +7,25 @@ format may still change; every change comes with an automatic migration.
 
 ## [Unreleased]
 
+### Routes, measuring and symmetry
+
+- Route tool (W): draw player / enemy routes, patrol loops and racing lines point by point
+  (double-click or Enter finishes, clicking the first point closes the loop). Selected
+  routes show their points: drag to move, drag a ⊕ to add, double-click to delete.
+- Route properties: kind, closed loop, color, line style, direction arrows, description,
+  length (lap length for loops), enclosed area and travel time; reverse direction.
+- "Route through these objects": a route through the selected objects, ordered by their
+  number (checkpoints) or name; racing checkpoints make a closed racing line.
+- Measure tool (M): distance, offsets and travel time, plus a top-down line-of-sight check
+  against object types marked "blocks line of sight" (built-in walls, cover and locked
+  doors are).
+- Map settings (status bar): name a unit, how many of it one map unit is, and a travel
+  speed; sizes and areas show in that unit. Symmetry axis (left / right, top / bottom or a
+  point) with mirrored copies and an outline for objects without a counterpart.
+- Routes are included in SVG / PNG export.
+- Below 1024 px the toolbar hides the Save and Pan buttons (Ctrl+S / autosave and
+  Space-drag / H still work).
+
 ### Genres and object types
 
 - Project genres and game modes (FPS, TPS, racing, horror, RPG, action and more, or your
@@ -52,6 +71,8 @@ format may still change; every change comes with an automatic migration.
 
 ### Files
 
+- Project file format version 5 (`routes`, `units`, `symmetry`, `objectTypes[].blocksSight`).
+  Older files are migrated automatically.
 - Project file format version 4 (`genres`, `modes`, `objectTypes`, `objects[].typeId`).
   Older files are migrated automatically.
 - Project file format version 3 (`notes`, `links`). Older files are migrated

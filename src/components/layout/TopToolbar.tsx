@@ -6,6 +6,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { useViewportStore } from '@/features/canvas/viewportStore';
 import { ExportDialog } from '@/features/export/ExportDialog';
 import { ProjectsDialog } from '@/features/persistence/ProjectsDialog';
+import { MapSettingsDialog } from '@/features/routes/MapSettingsDialog';
 import { createNewProject, saveNow } from '@/features/persistence/persistenceStore';
 import { setLanguage } from '@/i18n';
 import { isLanguage, LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '@/i18n/language';
@@ -17,7 +18,15 @@ import { ProjectTitle } from './ProjectTitle';
 const TOOLS: ReadonlyArray<{
   id: ToolId;
   icon: IconName;
-  labelKey: 'toolbar.toolSelect' | 'toolbar.toolPan' | 'toolbar.toolRect' | 'toolbar.toolConnect' | 'toolbar.toolNote' | 'toolbar.toolLink';
+  labelKey:
+    | 'toolbar.toolSelect'
+    | 'toolbar.toolPan'
+    | 'toolbar.toolRect'
+    | 'toolbar.toolConnect'
+    | 'toolbar.toolNote'
+    | 'toolbar.toolLink'
+    | 'toolbar.toolRoute'
+    | 'toolbar.toolMeasure';
 }> = [
   { id: 'select', icon: 'select', labelKey: 'toolbar.toolSelect' },
   { id: 'pan', icon: 'pan', labelKey: 'toolbar.toolPan' },
@@ -25,6 +34,8 @@ const TOOLS: ReadonlyArray<{
   { id: 'connect', icon: 'link', labelKey: 'toolbar.toolConnect' },
   { id: 'note', icon: 'note', labelKey: 'toolbar.toolNote' },
   { id: 'link', icon: 'linkLine', labelKey: 'toolbar.toolLink' },
+  { id: 'route', icon: 'route', labelKey: 'toolbar.toolRoute' },
+  { id: 'measure', icon: 'ruler', labelKey: 'toolbar.toolMeasure' },
 ];
 
 const ANNOTATION_UI: Record<AnnotationMode, { icon: IconName; labelKey: 'toolbar.annotationsShow' | 'toolbar.annotationsFocus' | 'toolbar.annotationsHide' }> = {
@@ -88,7 +99,10 @@ export function TopToolbar() {
       <Divider wideOnly />
       <IconButton icon="filePlus" label={t('toolbar.newProject')} onClick={() => void createNewProject()} />
       <IconButton icon="folder" label={t('toolbar.open')} onClick={() => setDialog('projects')} />
-      <IconButton icon="save" label={t('toolbar.save')} onClick={() => void saveNow()} />
+      {/* Below lg: projects save automatically and with Ctrl+S; the button makes room for tools. */}
+      <span className="hidden lg:contents">
+        <IconButton icon="save" label={t('toolbar.save')} onClick={() => void saveNow()} />
+      </span>
       <IconButton icon="export" label={t('toolbar.export')} onClick={() => setDialog('export')} />
       <Divider />
       <ProjectTitle />
@@ -100,13 +114,10 @@ export function TopToolbar() {
       <Divider />
       <div role="group" aria-label={t('toolbar.tools')} className="flex shrink-0 items-center gap-0.5">
         {TOOLS.map((tool) => (
-          <IconButton
-            key={tool.id}
-            icon={tool.icon}
-            label={t(tool.labelKey)}
-            active={activeTool === tool.id}
-            onClick={() => setActiveTool(tool.id)}
-          />
+          // Below lg the pan tool button goes (Space+drag, the middle button and H still pan).
+          <span key={tool.id} className={tool.id === 'pan' ? 'hidden lg:contents' : 'contents'}>
+            <IconButton icon={tool.icon} label={t(tool.labelKey)} active={activeTool === tool.id} onClick={() => setActiveTool(tool.id)} />
+          </span>
         ))}
       </div>
 
@@ -184,6 +195,8 @@ export function TopToolbar() {
 
       <ProjectsDialog open={dialog === 'projects'} onClose={() => setDialog(null)} />
       <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} />
+      {/* Opened from the canvas status bar; mounted here, outside the canvas's pointer handlers. */}
+      <MapSettingsDialog />
     </header>
   );
 }

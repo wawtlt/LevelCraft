@@ -84,6 +84,8 @@ export interface KitType {
   width: number;
   height: number;
   fields?: readonly KitField[];
+  /** Blocks the sight-line check (walls, cover). */
+  blocksSight?: boolean;
 }
 
 export interface Kit {
@@ -134,7 +136,7 @@ export const KITS: readonly Kit[] = [
     id: 'common',
     genres: [],
     types: [
-      box('wall', 'structure', '', '#64748b', [4, 0.5]),
+      { ...box('wall', 'structure', '', '#64748b', [4, 0.5]), blocksSight: true },
       box('door', 'structure', 'door', '#b45309', [1, 0.3]),
       box('window', 'structure', 'window', '#38bdf8', [1, 0.2]),
       box('stairs', 'structure', 'stairs', '#94a3b8', [2, 3]),
@@ -155,7 +157,10 @@ export const KITS: readonly Kit[] = [
       marker('objective', 'objectives', 'star', '#facc15', [label]),
       zone('bombSite', 'objectives', 'bomb', '#f97316', [6, 6], [{ key: 'site', kind: 'select', options: ['siteA', 'siteB', 'siteC'], default: 'siteA' }]),
       zone('capturePoint', 'objectives', 'flag', '#eab308', [4, 4], [label]),
-      box('cover', 'tactical', 'shield', '#78716c', [2, 1], [{ key: 'height', kind: 'select', options: ['low', 'high'], default: 'low' }]),
+      {
+        ...box('cover', 'tactical', 'shield', '#78716c', [2, 1], [{ key: 'height', kind: 'select', options: ['low', 'high'], default: 'low' }]),
+        blocksSight: true,
+      },
       zone('chokePoint', 'tactical', 'funnel', '#fb923c', [3, 3]),
       marker('sniperPosition', 'tactical', 'crosshair', '#c084fc'),
       zone('highGround', 'tactical', 'arrowUp', '#a3e635', [4, 4]),
@@ -198,7 +203,7 @@ export const KITS: readonly Kit[] = [
       marker('hidingSpot', 'tactical', 'eyeOff', '#6366f1'),
       marker('escapePoint', 'objectives', 'exit', '#10b981'),
       marker('keyItem', 'items', 'key', '#facc15', [note('opens')]),
-      box('lockedDoor', 'structure', 'lock', '#b45309', [1, 0.3], [note('key')]),
+      { ...box('lockedDoor', 'structure', 'lock', '#b45309', [1, 0.3], [note('key')]), blocksSight: true },
       zone('safeRoom', 'zones', 'home', '#22c55e', [6, 5]),
       marker('horrorObjective', 'objectives', 'star', '#facc15', [label]),
       marker('soundEvent', 'events', 'speaker', '#38bdf8', [note('sound'), { key: 'radius', kind: 'number', default: 5 }]),
@@ -238,6 +243,12 @@ export function findKitType(kitId: string, key: string): KitType | undefined {
 
 /** `source` value of a project type copied from a kit. */
 export const kitSource = (kitId: string, key: string) => `${kitId}.${key}`;
+
+/** The kit template a project type was copied from ("racing.checkpoint"). */
+export function findKitTypeBySource(source: string): KitType | undefined {
+  const dot = source.indexOf('.');
+  return dot < 0 ? undefined : findKitType(source.slice(0, dot), source.slice(dot + 1));
+}
 
 /** Kits for the chosen genres (common kits always; every kit when no genre is chosen). */
 export function kitsForGenres(genres: readonly string[]): Kit[] {

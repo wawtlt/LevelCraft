@@ -6,7 +6,10 @@ import { normalizeDegrees } from '@/core/geometry/transform';
 import { CONNECTION_RULES } from '@/core/model/connectionRules';
 import type { StopRef } from '@/core/model/edit';
 import type { Connection, MapObject } from '@/core/model/schema';
-import { itemCount, linkIdsOf, noteIdsOf } from '@/core/model/edit';
+import { itemCount, linkIdsOf, noteIdsOf, routeIdsOf, type ItemRefs } from '@/core/model/edit';
+import { nextObjectName } from '@/features/objects/naming';
+import { RouteProperties, SmallButton } from '@/features/routes/RouteProperties';
+import { formatArea, formatLength } from '@/features/routes/units';
 import { ObjectPictureFields } from '@/features/assets/ObjectPictureFields';
 import { hasTypeFields, ObjectsTypePicker, ObjectTypeFieldValues, ObjectTypePicker } from '@/features/objectTypes/ObjectTypeFields';
 import { ItemLinks, LinkProperties } from '@/features/links/LinkFields';
@@ -35,6 +38,35 @@ function DangerButton({ label, onClick }: { label: string; onClick: () => void }
       <Icon name="trash" size={13} />
       {label}
     </button>
+  );
+}
+
+/** "Mirrored copy across the axis": selects the copies. Only when the map has a symmetry axis. */
+function MirrorButton({ items }: { items: ItemRefs }) {
+  const { t } = useTranslation();
+  const mode = useProjectStore((s) => s.project.symmetry.mode);
+  if (mode === 'none') return null;
+  return (
+    <SmallButton
+      icon="mirror"
+      testId="mirror-copy"
+      label={t('properties.mirrorCopy')}
+      onClick={() => useSelectionStore.getState().select(useProjectStore.getState().mirrorCopy(items))}
+    />
+  );
+}
+
+/** Size and area in the project's units, when the project names a unit or scales map units. */
+function RealSize({ object }: { object: MapObject }) {
+  const { t, i18n } = useTranslation();
+  const units = useProjectStore((s) => s.project.units);
+  if (units.name === '' && units.scale === 1) return null;
+  const fmt = (n: number) => formatLength(n, units, t, i18n.language);
+  return (
+    <p data-testid="prop-real-size" className="text-[11px] text-fg-muted">
+      {t('properties.realSize')}: <span className="font-mono text-fg tabular-nums">{fmt(object.width)} × {fmt(object.height)}</span> ·{' '}
+      {t('properties.area')}: <span className="font-mono text-fg tabular-nums">{formatArea(object.width * object.height, units, t, i18n.language)}</span>
+    </p>
   );
 }
 
@@ -70,6 +102,7 @@ function ObjectProperties({ object, floorName }: { object: MapObject; floorName:
           <NumberField label="W" testId="prop-width" value={object.width} onCommit={(width) => update({ width })} />
           <NumberField label="H" testId="prop-height" value={object.height} onCommit={(height) => update({ height })} />
         </div>
+        <RealSize object={object} />
         <FieldRow label={t('properties.rotation')}>
           <NumberField
             label="°"
@@ -88,7 +121,8 @@ function ObjectProperties({ object, floorName }: { object: MapObject; floorName:
       <Section title={t('properties.links')}>
         <ItemLinks end={{ kind: 'object', id: object.id }} floorId={object.floorId} />
       </Section>
-      <div className="px-3 py-3">
+      <div className="flex flex-col gap-2 px-3 py-3">
+        <MirrorButton items={{ objectIds: [object.id], stops: [] }} />
         <DangerButton
           label={t('properties.deleteObject')}
           onClick={() => useProjectStore.getState().removeItems({ objectIds: [object.id], stops: [] })}
@@ -170,6 +204,7 @@ export function PropertiesPanel() {
   const count = itemCount(selection);
   const noteIds = noteIdsOf(selection);
   const linkIds = linkIdsOf(selection);
+  const routeIds = routeIdsOf(selection);
   const activeFloorId = useProjectStore.getState().activeFloorId;
   const section = (title: string, children: ReactNode) => <Section title={title}>{children}</Section>;
   const danger = (label: string, onClick: () => void) => <DangerButton label={label} onClick={onClick} />;
@@ -191,6 +226,21 @@ export function PropertiesPanel() {
   if (count === 1 && noteIds.length === 1) {
     const note = project.notes.find((n) => n.id === noteIds[0]);
     if (note) return <NoteProperties key={note.id} note={note} section={section} danger={danger} />;
+  }
+
+  if (count === 1 && routeIds.length === 1) {
+    const route = project.routes.find((r) => r.id === routeIds[0]);
+    if (route) {
+      return (
+        <RouteProperties
+          key={route.id}
+          route={route}
+          section={section}
+          danger={danger}
+          extra={<MirrorButton items={{ objectIds: [], stops: [], routeIds: [route.id] }} />}
+        />
+      );
+    }
   }
 
   if (count === 1 && linkIds.length === 1) {
@@ -227,12 +277,27 @@ export function PropertiesPanel() {
             m: selection.stops.length,
             k: noteIds.length,
             l: linkIds.length,
+            r: routeIds.length,
           })}
         </p>
         <p className="text-[11px] leading-relaxed text-fg-subtle">{t('properties.shortcuts')}</p>
         {selection.objectIds.length > 1 && <ObjectsTypePicker objectIds={selection.objectIds} />}
       </Section>
-      <div className="px-3 py-3">
+      <div className="flex flex-col gap-2 px-3 py-3">
+        {selection.objectIds.length > 1 && (
+          <SmallButton
+            icon="route"
+            testId="route-through"
+            label={t('properties.routeThrough')}
+            onClick={() => {
+              const store = useProjectStore.getState();
+              const name = nextObjectName(t('properties.routeThroughName'), store.project.routes.map((r) => r.name));
+              const route = store.addRouteThroughObjects(selection.objectIds, name);
+              useSelectionStore.getState().select({ objectIds: [], stops: [], routeIds: [route.id] });
+            }}
+          />
+        )}
+        <MirrorButton items={selection} />
         <DangerButton
           label={t('properties.deleteSelection')}
           onClick={() => useProjectStore.getState().removeItems(selection)}

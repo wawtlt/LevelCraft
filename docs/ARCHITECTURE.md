@@ -38,11 +38,13 @@ Every breaking change bumps `schemaVersion` and adds a migration
 (`assets`, optional `objects[].image`; v1 files get `assets: []`); 3 = notes and link
 lines (`notes`, `links`; older files get empty lists); 4 = genres, game modes and object
 types (`genres`, `modes`, `objectTypes`, optional `objects[].typeId`; older files get empty
-lists and untyped objects).
+lists and untyped objects); 5 = routes, units, symmetry axis and `objectTypes[].blocksSight`
+(older files get no routes, unnamed units at scale 1, no symmetry; types copied from the
+built-in wall / cover / locked door block sight, every other type does not).
 
 ```ts
 {
-  schemaVersion: 4,
+  schemaVersion: 5,
   id: string,
   name: string,                       // "" = untitled (UI shows a localized label)
   grid: { size: number },             // map units per cell
@@ -112,7 +114,20 @@ lists and untyped objects).
       options: string[]; default; sequence: boolean;   // sequence: numbered in placing order
     }>,
     source;                           // "racing.checkpoint" when copied from a built-in kit
+    blocksSight: boolean;             // stops the sight-line check (walls, cover) (Phase 10)
   }>,
+  routes: Array<{                     // paths on one floor (Phase 10)
+    id; floorId; name; description;
+    kind: 'player' | 'enemy' | 'patrol' | 'racingLine' | 'other';
+    points: Array<{ x; y }>;          // 2+, in drawing order, map units
+    closed: boolean;                  // last point joins the first (laps, patrol loops)
+    color; style: 'solid' | 'dashed' | 'dotted'; arrow: boolean;
+  }>,
+  units: { name; scale; speed };      // 1 map unit = `scale` `name`s; speed per second (0 = off)
+  symmetry: {                         // map symmetry axis (Phase 10)
+    mode: 'none' | 'vertical' | 'horizontal' | 'point';
+    x; y;                             // the vertical / horizontal line, or the point
+  },
 }
 ```
 
@@ -121,7 +136,8 @@ roof on the top level, unique object ids, every object's `floorId` exists, uniqu
 connection ids, every connection satisfies its kind's rules (below), unique asset ids and
 every object picture refers to an existing asset, unique note ids (also against object
 ids), every note's floor exists, unique link ids, both ends of every link exist and differ,
-unique object type ids, unique field keys per type, every `typeId` refers to a type.
+unique object type ids, unique field keys per type, every `typeId` refers to a type,
+unique route ids and every route's floor exists.
 
 ## Floors (Phase 2, `core/model/floors.ts`)
 
@@ -283,11 +299,38 @@ unique object type ids, unique field keys per type, every `typeId` refers to a t
 - **Sharing types**: "Export this project's types" writes a `levelcraft-object-types` JSON
   file; importing it skips types already present (same built-in source or same id + name).
 
+## Routes, measuring and symmetry (Phase 10)
+
+- **Routes** (`core/model/routes.ts`) are their own entity, not objects: a polyline on one
+  floor with 2+ points, optionally closed. The kind only sets a label and default look;
+  changing it updates only look settings still at the old kind's defaults. Routes move,
+  delete, undo, copy with their floor and box-select like other items (`ItemRefs.routeIds`).
+  Length / lap length, enclosed area (closed routes) and travel time are computed, never
+  stored. "Route through these objects" orders objects by their type's numbered field
+  (checkpoint 1, 2, 3…) or else by name, and makes a closed racing line for racing
+  checkpoints.
+- **Units** are display only: stored coordinates stay map units. `scale` converts lengths,
+  `scale²` areas; `speed` turns lengths into travel times. No unit is assumed (unnamed
+  units read "u" / "マス").
+- **Measure tool** (M): a transient ruler (not saved) with distance, Δx / Δy, travel time
+  and a top-down line-of-sight check (`core/geometry/measure.ts`): the segment is clipped
+  against every object whose type blocks sight (Liang–Barsky in the object's rotated
+  frame); a blocker containing either end is ignored. Height and partial cover are not
+  modelled.
+- **Symmetry** (`core/model/symmetry.ts`): vertical / horizontal axis or point. Mirrored
+  copies keep type, color, picture and values; rotation mirrors so a marker's facing
+  mirrors too (vertical: −r, horizontal: 180° − r, point: r + 180°). An object has a
+  counterpart when an object of the same type and size (or swapped size) sits at the
+  mirrored center within 0.05 units; objects on the axis can match themselves.
+
 ## Interaction
 
 | Input | Action |
 | --- | --- |
-| V / H / R / C / N / L | Select / Pan / Rectangle / Connection / Note / Link line tool |
+| V / H / R / C / N / L / W / M | Select / Pan / Rectangle / Connection / Note / Link line / Route / Measure tool |
+| Route tool: click / double-click or Enter | Add a point / finish (click the first point: closed loop; Backspace: remove last point; Esc: cancel) |
+| Select tool, selected route: drag a point / a ⊕ / double-click a point | Move the point / add a point / delete the point |
+| Measure tool: drag | Distance, travel time and line of sight (Esc clears) |
 | Note tool: click / drag | Place a default-size note at the click / a note of the dragged size |
 | Link tool: drag from an item onto another, or click both | Create a link line (Esc cancels) |
 | Select tool: click a note's ▾ | Fold / unfold the note |
@@ -346,6 +389,12 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   sequence number), type fields in the properties, type for several objects at once, type
   library export / import, typed objects in SVG / PNG export, note search, "Event flow"
   link type, schema v4 with migration.
+- Phase 10: routes (route tool, 5 kinds, point editing, closed loops, length / lap / area /
+  travel time, reverse, routes through objects incl. racing lines from numbered
+  checkpoints), measure tool with line-of-sight check, "blocks sight" on object types,
+  project units (name, scale, speed) and real sizes in the properties, symmetry axis with
+  mirrored copies and an unmatched-object check, routes in SVG / PNG export, schema v5 with
+  migration. Not done: a route list panel, sectors / split times, height-aware sight lines.
 - Not yet: copy / paste / duplicate of objects, editing several objects' properties at
   once, moving objects to another floor; syncing the same project open in two tabs (the
   last save wins).
@@ -360,7 +409,12 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   labels, select choices), like default names; select values are stored as that text. A
   project edited in two languages can therefore mix languages in its type names.
 - Typed objects keep the rectangle model (box geometry, rotation); markers are drawn round
-  but are hit and resized as their box. Points / paths without area come with Phase 10.
+  but are hit and resized as their box. Paths are routes (Phase 10), not objects.
+- Only object types can block sight (a type setting), not single objects; plain objects
+  without a type never block. Kit walls, cover and locked doors block by default.
+- Mirrored copies keep the original's name and field values (e.g. a team field is not
+  swapped). Below 1024 px the toolbar drops the Save and Pan buttons (autosave / Ctrl+S,
+  Space-drag / middle button / H still work) to fit the Route and Measure tools.
 
 ## Release (Phase 6)
 
@@ -391,9 +445,10 @@ below with this order; nothing already done is redone:
 
 9. Genres and object types (Stage B foundation) — **done (unreleased)**.
 10. Routes and measurement (rest of Stage B, Stage F measuring): polyline paths (player /
-    enemy / patrol routes, racing line through ordered checkpoints, sectors, course length),
+    enemy / patrol routes, racing line through ordered checkpoints, course length),
     distance / length / area tool, project units with a conversion factor (no engine unit
-    is assumed to be a real-world size), simple 2D sight-line and symmetry helpers.
+    is assumed to be a real-world size), simple 2D sight-line and symmetry helpers —
+    **done (unreleased)**; racing sectors and a route list are left for later.
 11. Layers and asset management (Stages D, C): project layers with show / hide / lock /
     order / duplicate, objects and annotations assigned to layers, per-layer export, safe
     handling on delete; draw order of objects / pictures; image library categories, tags,

@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Circle, Group, Layer, Line, Rect, Stage } from 'react-konva';
 import type { CenterRect } from '@/core/geometry/types';
-import { linkIdsOf, noteIdsOf } from '@/core/model/edit';
+import { worldToScreen } from '@/core/geometry/viewport';
+import { linkIdsOf, noteIdsOf, routeIdsOf } from '@/core/model/edit';
+import { createRoute, ROUTE_KIND_DEFAULTS, routesOnFloor } from '@/core/model/routes';
+import { unmatchedObjects } from '@/core/model/symmetry';
 import { createLink, createNote, DEFAULT_NOTE_SIZE } from '@/core/model/notes';
 import { findKitType } from '@/core/kits/kits';
 import { objectsOnFloor } from '@/core/model/project';
@@ -19,12 +22,17 @@ import { ConnectionMarkers } from '@/features/connections/ConnectionMarkers';
 import { ConnectionToolBar } from '@/features/connections/ConnectionToolBar';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
 import { nextObjectName } from '@/features/objects/naming';
+import { measure } from '@/features/routes/measureResult';
+import { MeasureLine, RouteDraftLine, RouteLines, SymmetryAxis } from '@/features/routes/RouteLines';
+import { MeasureToolBar, RouteToolBar } from '@/features/routes/RouteToolBar';
+import { formatLength } from '@/features/routes/units';
 import {
   HANDLE_SIZE,
   noteHandles,
   notesOnFloor,
   singleSelectedNote,
   singleSelectedObject,
+  singleSelectedRoute,
   transformHandles,
 } from '@/features/selection/hitTest';
 import { isStopSelected, useSelectionStore } from '@/features/selection/selectionStore';
@@ -56,7 +64,7 @@ const centered = (rect: CenterRect) => ({
 });
 
 export function MapCanvas() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const { width, height } = useElementSize(containerRef);
   const viewport = useViewportStore((s) => s.viewport);
@@ -65,6 +73,8 @@ export function MapCanvas() {
   const activeTool = useUiStore((s) => s.activeTool);
   const viewMode = useUiStore((s) => s.viewMode);
   const annotations = useUiStore((s) => s.annotations);
+  const symmetryCheck = useUiStore((s) => s.symmetryCheck);
+  const routeKind = useUiStore((s) => s.routeKind);
   // Re-render when a picture finished loading.
   useImageCacheVersion();
   const project = useProjectStore((s) => s.project);
@@ -123,11 +133,36 @@ export function MapCanvas() {
         if (useUiStore.getState().annotations === 'hide') useUiStore.getState().setAnnotations('show');
         useSelectionStore.getState().select({ objectIds: [], stops: [], linkIds: [link.id] });
       },
+      onCreateRoute: (points, closed) => {
+        const store = useProjectStore.getState();
+        const kind = useUiStore.getState().routeKind;
+        const name = nextObjectName(t(`routeKinds.${kind}`), store.project.routes.map((r) => r.name));
+        const route = createRoute({ floorId: store.activeFloorId, name, kind, points, ...(closed ? { closed } : {}) });
+        store.addRoute(route);
+        useUiStore.getState().setActiveTool('select');
+        useSelectionStore.getState().select({ objectIds: [], stops: [], routeIds: [route.id] });
+      },
+      onRemoveRoutePoint: (routeId, index) => {
+        const route = useProjectStore.getState().project.routes.find((r) => r.id === routeId);
+        if (route && route.points.length > 2) useProjectStore.getState().removeRoutePoint(routeId, index);
+      },
     }),
     [addRect, t],
   );
 
-  const { draft, linkDraft, marquee, cursor, handlers } = useCanvasInteraction(containerRef, actions);
+  const { draft, linkDraft, marquee, routeDraft, measurement, finishRoute, cancelRoute, cursor, handlers } = useCanvasInteraction(
+    containerRef,
+    actions,
+  );
+  const routes = useMemo(() => routesOnFloor(project, activeFloorId), [project, activeFloorId]);
+  const selectedRouteIds = new Set(routeIdsOf(selection));
+  const editingRoute = activeTool === 'select' ? singleSelectedRoute(project, selection) : null;
+  const measured = useMemo(() => (measurement ? measure(project, activeFloorId, measurement) : null), [project, activeFloorId, measurement]);
+  const unmatched = useMemo(
+    () => new Set(symmetryCheck ? unmatchedObjects(project, activeFloorId) : []),
+    [symmetryCheck, project, activeFloorId],
+  );
+  const symmetry = project.symmetry;
   const showAnnotations = annotations !== 'hide';
   const notes = useMemo(() => notesOnFloor(project, activeFloorId), [project, activeFloorId]);
   const linkLayouts = useMemo(() => layoutLinks(project, activeFloorId), [project, activeFloorId]);
@@ -243,6 +278,20 @@ export function MapCanvas() {
               );
             })}
             </Group>
+            {objects
+              .filter((o) => unmatched.has(o.id))
+              .map((object) => (
+                <Rect
+                  key={`asym-${object.id}`}
+                  {...centered(object)}
+                  rotation={object.rotation}
+                  stroke={canvasTheme.asymmetric}
+                  strokeWidth={2}
+                  strokeScaleEnabled={false}
+                  dash={[5, 3]}
+                  perfectDrawEnabled={false}
+                />
+              ))}
             {showAnnotations && notes.map((note) => <NoteShape key={note.id} note={note} selected={selectedNoteIds.has(note.id)} />)}
             {selectedObjects.map((object) => (
               <Rect
@@ -263,6 +312,23 @@ export function MapCanvas() {
                 strokeWidth={1}
                 strokeScaleEnabled={false}
                 dash={[5, 4]}
+              />
+            )}
+          </Layer>
+
+          {/* Routes, the route being drawn, measurements and the symmetry axis, in screen space. */}
+          <Layer listening={false}>
+            {symmetry.mode !== 'none' && (
+              <SymmetryAxis mode={symmetry.mode} at={worldToScreen(viewport, symmetry)} width={width} height={height} />
+            )}
+            <RouteLines routes={routes} viewport={viewport} selected={selectedRouteIds} editing={editingRoute} />
+            {routeDraft && <RouteDraftLine draft={routeDraft} viewport={viewport} color={ROUTE_KIND_DEFAULTS[routeKind].color} />}
+            {measurement && measured && (
+              <MeasureLine
+                measurement={measurement}
+                result={measured}
+                viewport={viewport}
+                label={formatLength(measured.length, project.units, t, i18n.language)}
               />
             )}
           </Layer>
@@ -345,6 +411,8 @@ export function MapCanvas() {
         </Stage>
       )}
       <ConnectionToolBar />
+      {activeTool === 'route' && <RouteToolBar draft={routeDraft} onFinish={() => finishRoute(false)} onCancel={cancelRoute} />}
+      {activeTool === 'measure' && <MeasureToolBar measurement={measurement} result={measured} />}
       <CanvasStatusBar />
     </div>
   );

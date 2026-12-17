@@ -4,6 +4,7 @@ import { addFloor } from '@/core/model/floors';
 import { addAsset, setObjectImage } from '@/core/model/assets';
 import { addLink, addNote, createLink, createNote } from '@/core/model/notes';
 import { addObjectType, createObjectType, setObjectsType } from '@/core/model/objectTypes';
+import { addRoute, createRoute } from '@/core/model/routes';
 import { mapIconPath } from '@/features/objectTypes/mapIcons';
 import { addObject, createProject } from '@/core/model/project';
 import type { Project } from '@/core/model/schema';
@@ -260,5 +261,21 @@ describe('object types in SVG export', () => {
     expect(svg).toMatch(/font-weight="bold"[^>]*>1<\/text>/);
     expect(svg).toContain('data-type-id="dz"');
     expect(svg).toMatch(/data-type-id="dz"[^]*stroke-dasharray=/);
+  });
+});
+
+describe('routes in SVG export', () => {
+  it('draws routes with direction arrows and widens the frame to include them', () => {
+    const { project, g } = sample();
+    const next = addRoute(
+      project,
+      createRoute({ floorId: g, name: 'Lap <1>', kind: 'racingLine', points: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 20 }] }, () => 'lap'),
+    );
+    const bounds = projectExportBounds(next);
+    expect(bounds.maxX).toBeGreaterThanOrEqual(30);
+    const svg = renderFloorSvg(next, { floorId: g, bounds, grid: false, title: '' });
+    expect(svg).toContain('<g id="routes"><g data-route-id="lap" data-kind="racingLine" data-name="Lap &lt;1&gt;" data-closed="true">');
+    expect(svg).toMatch(/<polygon points="0,0 30,0 30,20" fill="none" stroke="#facc15"/);
+    expect(svg.match(/class="arrow"/g)).toHaveLength(3);
   });
 });

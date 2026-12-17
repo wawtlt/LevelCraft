@@ -1,3 +1,4 @@
+import { findKitTypeBySource } from '../kits/kits';
 import { parseProject, SCHEMA_VERSION, type Project } from './schema';
 
 /**
@@ -30,6 +31,23 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     genres: Array.isArray(doc.genres) ? doc.genres : [],
     modes: Array.isArray(doc.modes) ? doc.modes : [],
     objectTypes: Array.isArray(doc.objectTypes) ? doc.objectTypes : [],
+  }),
+  /**
+   * v4 → v5: routes, units, symmetry; types learn whether they block sight (built-in walls /
+   * cover do, as in the current kits; everything else does not).
+   */
+  4: (doc) => ({
+    ...doc,
+    routes: Array.isArray(doc.routes) ? doc.routes : [],
+    units: isRecord(doc.units) ? doc.units : { name: '', scale: 1, speed: 0 },
+    symmetry: isRecord(doc.symmetry) ? doc.symmetry : { mode: 'none', x: 0, y: 0 },
+    objectTypes: Array.isArray(doc.objectTypes)
+      ? doc.objectTypes.map((type: unknown) =>
+          isRecord(type) && typeof type.blocksSight !== 'boolean'
+            ? { ...type, blocksSight: findKitTypeBySource(typeof type.source === 'string' ? type.source : '')?.blocksSight ?? false }
+            : type,
+        )
+      : [],
   }),
 };
 

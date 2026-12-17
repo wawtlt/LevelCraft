@@ -21,24 +21,26 @@ export interface StopRef {
 }
 
 /**
- * A set of editable items: objects, individual connection stops, notes and link lines.
- * `noteIds` / `linkIds` may be left out (= none).
+ * A set of editable items: objects, individual connection stops, notes, link lines and routes.
+ * `noteIds` / `linkIds` / `routeIds` may be left out (= none).
  */
 export interface ItemRefs {
   objectIds: readonly string[];
   stops: readonly StopRef[];
   noteIds?: readonly string[];
   linkIds?: readonly string[];
+  routeIds?: readonly string[];
 }
 
 export const EMPTY_ITEMS: ItemRefs = { objectIds: [], stops: [] };
 
 export const noteIdsOf = (items: ItemRefs): readonly string[] => items.noteIds ?? [];
 export const linkIdsOf = (items: ItemRefs): readonly string[] => items.linkIds ?? [];
+export const routeIdsOf = (items: ItemRefs): readonly string[] => items.routeIds ?? [];
 
 /** Number of items of every kind. */
 export function itemCount(items: ItemRefs): number {
-  return items.objectIds.length + items.stops.length + noteIdsOf(items).length + linkIdsOf(items).length;
+  return items.objectIds.length + items.stops.length + noteIdsOf(items).length + linkIdsOf(items).length + routeIdsOf(items).length;
 }
 
 export function isEmptyItems(items: ItemRefs): boolean {
@@ -59,14 +61,21 @@ function assertConnection(project: Project, connection: Connection): void {
   if (problems.length > 0) throw new EditError(problems.join('; '));
 }
 
-/** Moves objects, stops and notes by (dx, dy) map units (links follow their ends). */
+/** Moves objects, stops, notes and routes by (dx, dy) map units (links follow their ends). */
 export function translateItems(project: Project, items: ItemRefs, dx: number, dy: number): Project {
   if (isEmptyItems(items) || (dx === 0 && dy === 0)) return project;
   const objectIds = new Set(items.objectIds);
   const noteIds = new Set(noteIdsOf(items));
+  const routeIds = new Set(routeIdsOf(items));
   const stops = stopKeysByConnection(items.stops);
   return {
     ...project,
+    routes:
+      routeIds.size === 0
+        ? project.routes
+        : project.routes.map((r) =>
+            routeIds.has(r.id) ? { ...r, points: r.points.map((p) => ({ x: clean(p.x + dx), y: clean(p.y + dy) })) } : r,
+          ),
     notes:
       noteIds.size === 0
         ? project.notes
@@ -115,7 +124,7 @@ export function setStopPosition(project: Project, ref: StopRef, x: number, y: nu
 }
 
 /**
- * Deletes objects, connection stops, notes and links. A connection that would keep fewer than
+ * Deletes objects, connection stops, notes, links and routes. A connection that would keep fewer than
  * two stops is deleted as a whole (a staircase with one end connects nothing). Links of deleted
  * objects / notes are deleted too, so no link ever points at nothing.
  */
@@ -124,9 +133,11 @@ export function removeItems(project: Project, items: ItemRefs): Project {
   const objectIds = new Set(items.objectIds);
   const noteIds = new Set(noteIdsOf(items));
   const linkIds = new Set(linkIdsOf(items));
+  const routeIds = new Set(routeIdsOf(items));
   const stops = stopKeysByConnection(items.stops);
   return dropDanglingLinks({
     ...project,
+    routes: routeIds.size === 0 ? project.routes : project.routes.filter((r) => !routeIds.has(r.id)),
     objects: project.objects.filter((o) => !objectIds.has(o.id)),
     notes: project.notes.filter((n) => !noteIds.has(n.id)),
     links: project.links.filter((l) => !linkIds.has(l.id)),
@@ -161,17 +172,20 @@ export function pruneItems(project: Project, items: ItemRefs, floorId: string): 
       (endFloor(project, link.from.kind, link.from.id) === floorId || endFloor(project, link.to.kind, link.to.id) === floorId)
     );
   });
+  const routeIds = routeIdsOf(items).filter((id) => project.routes.some((r) => r.id === id && r.floorId === floorId));
   const unchanged =
     objectIds.length === items.objectIds.length &&
     stops.length === items.stops.length &&
     noteIds.length === noteIdsOf(items).length &&
-    linkIds.length === linkIdsOf(items).length;
+    linkIds.length === linkIdsOf(items).length &&
+    routeIds.length === routeIdsOf(items).length;
   if (unchanged) return items;
   return {
     objectIds,
     stops,
     ...(items.noteIds ? { noteIds } : {}),
     ...(items.linkIds ? { linkIds } : {}),
+    ...(items.routeIds ? { routeIds } : {}),
   };
 }
 

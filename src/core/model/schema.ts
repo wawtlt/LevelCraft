@@ -9,8 +9,9 @@ import { CONNECTION_KINDS, validateConnection } from './connectionRules';
  *   2: image library (`assets`) and optional `image` on objects
  *   3: notes and link lines (`notes`, `links`)
  *   4: genres / game modes, object types (`genres`, `modes`, `objectTypes`, `objects[].typeId`)
+ *   5: routes, units, symmetry axis, `objectTypes[].blocksSight`
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** How an object of a type is drawn: solid box, dashed area, or round point marker. */
 export const OBJECT_SHAPES = ['box', 'zone', 'marker'] as const;
@@ -19,6 +20,10 @@ export const FIELD_KINDS = ['text', 'number', 'boolean', 'select', 'color'] as c
 
 export const LINK_TYPES = ['relation', 'trigger', 'dependency', 'route', 'eventFlow', 'custom'] as const;
 export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
+/** What a route describes (only the default look differs). */
+export const ROUTE_KINDS = ['player', 'enemy', 'patrol', 'racingLine', 'other'] as const;
+/** Map symmetry: mirrored left/right (vertical axis), top/bottom (horizontal axis) or around a point. */
+export const SYMMETRY_MODES = ['none', 'vertical', 'horizontal', 'point'] as const;
 export const LINK_END_KINDS = ['object', 'note'] as const;
 
 export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'] as const;
@@ -122,6 +127,8 @@ export const ObjectTypeSchema = z.object({
   fields: z.array(ObjectTypeFieldSchema),
   /** Built-in template this type was copied from ("shooter.bombSite"), "" = user-made. */
   source: z.string(),
+  /** Objects of this type block the sight-line check (walls, cover...). */
+  blocksSight: z.boolean(),
 });
 
 /**
@@ -212,6 +219,44 @@ export const LinkSchema = z.object({
   arrow: z.boolean(),
 });
 
+export const PointSchema = z.object({ x: Finite, y: Finite });
+
+/**
+ * A path drawn on one floor: player / enemy routes, patrol loops, a racing line. Points are in
+ * map units, in drawing order; `closed` joins the last point back to the first (laps, loops).
+ */
+export const RouteSchema = z.object({
+  id: Id,
+  floorId: Id,
+  name: z.string(),
+  kind: z.enum(ROUTE_KINDS),
+  points: z.array(PointSchema).min(2),
+  closed: z.boolean(),
+  color: HexColor,
+  style: z.enum(LINE_STYLES),
+  /** Direction arrows along the route. */
+  arrow: z.boolean(),
+  description: z.string(),
+});
+
+/**
+ * How map units read as real distances. LevelCraft never assumes an engine unit: `scale` is
+ * how many `name` units one map unit is (1 map unit = 2 "m" → scale 2). `speed` (units per
+ * second, 0 = off) gives travel time estimates for routes.
+ */
+export const UnitsSchema = z.object({
+  name: z.string().max(16),
+  scale: Positive,
+  speed: z.number().nonnegative(),
+});
+
+/** Symmetry axis of the map: a vertical / horizontal line through (x, y), or the point itself. */
+export const SymmetrySchema = z.object({
+  mode: z.enum(SYMMETRY_MODES),
+  x: Finite,
+  y: Finite,
+});
+
 export const GridSettingsSchema = z.object({
   /** Grid cell size in map units. */
   size: Positive,
@@ -234,6 +279,9 @@ export const ProjectSchema = z
     /** Game modes (built-in ids like "fps.bombDefusal" or free text); may be empty. */
     modes: z.array(z.string()),
     objectTypes: z.array(ObjectTypeSchema),
+    routes: z.array(RouteSchema),
+    units: UnitsSchema,
+    symmetry: SymmetrySchema,
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
@@ -348,6 +396,17 @@ export const ProjectSchema = z
       }
     });
 
+    const routeIds = new Set<string>();
+    project.routes.forEach((route, index) => {
+      if (routeIds.has(route.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate route id "${route.id}"`, path: ['routes', index, 'id'] });
+      }
+      routeIds.add(route.id);
+      if (!floorIds.has(route.floorId)) {
+        ctx.addIssue({ code: 'custom', message: `Route refers to unknown floor "${route.floorId}"`, path: ['routes', index, 'floorId'] });
+      }
+    });
+
     const connectionIds = new Set<string>();
     project.connections.forEach((connection, index) => {
       if (connectionIds.has(connection.id)) {
@@ -385,6 +444,11 @@ export type ObjectShape = ObjectType['shape'];
 export type FieldKind = ObjectTypeField['kind'];
 export type FieldValue = ObjectTypeField['default'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;
+export type Route = z.infer<typeof RouteSchema>;
+export type RouteKind = Route['kind'];
+export type Units = z.infer<typeof UnitsSchema>;
+export type Symmetry = z.infer<typeof SymmetrySchema>;
+export type SymmetryMode = Symmetry['mode'];
 export type Project = z.infer<typeof ProjectSchema>;
 
 export type ParseResult = { ok: true; project: Project } | { ok: false; errors: string[] };

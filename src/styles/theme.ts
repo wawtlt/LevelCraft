@@ -18,4 +18,11 @@ export const canvasTheme = {
   noteBackground: '#171b23',
   noteText: '#e4e7ec',
   noteBody: '#c3cad5',
+  /** Symmetry axis and objects without a mirrored counterpart. */
+  symmetry: '#e879f9',
+  asymmetric: '#fb923c',
+  /** Measure tool: free and blocked parts of a sight line. */
+  measure: '#7aa9ff',
+  sightClear: '#22c55e',
+  sightBlocked: '#ef4444',
 } as const;

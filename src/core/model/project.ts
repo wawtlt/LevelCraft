@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION, type MapObject, type Project } from './schema';
+import { SCHEMA_VERSION, type MapObject, type Project, type Units } from './schema';
 
 export type IdGenerator = () => string;
 
@@ -6,6 +6,8 @@ export const createId: IdGenerator = () => crypto.randomUUID();
 
 export const DEFAULT_GRID_SIZE = 1;
 export const DEFAULT_OBJECT_FILL = '#4c8dff';
+/** No real-world unit assumed: distances read in map units until the user names one. */
+export const DEFAULT_UNITS: Units = { name: '', scale: 1, speed: 0 };
 
 /** A new project with a single ground floor "1F" (decided in Phase 2). */
 export function createProject(options: { name: string; newId?: IdGenerator }): Project {
@@ -24,6 +26,9 @@ export function createProject(options: { name: string; newId?: IdGenerator }): P
     genres: [],
     modes: [],
     objectTypes: [],
+    routes: [],
+    units: { ...DEFAULT_UNITS },
+    symmetry: { mode: 'none', x: 0, y: 0 },
   };
 }
 

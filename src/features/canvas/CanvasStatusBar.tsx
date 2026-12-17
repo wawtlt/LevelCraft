@@ -10,6 +10,8 @@ export function CanvasStatusBar() {
   const gridSize = useProjectStore((s) => s.project.grid.size);
   const floorName = useProjectStore((s) => s.project.floors.find((f) => f.id === s.activeFloorId)?.name ?? '');
   const snapToGrid = useUiStore((s) => s.snapToGrid);
+  const units = useProjectStore((s) => s.project.units);
+  const symmetryMode = useProjectStore((s) => s.project.symmetry.mode);
 
   return (
     <div
@@ -24,6 +26,20 @@ export function CanvasStatusBar() {
         {t('status.floor', { name: floorName })}
       </span>
       <span className="flex-1" />
+      <button
+        type="button"
+        data-testid="map-settings-button"
+        title={t('mapSettings.open')}
+        aria-label={t('mapSettings.open')}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => useUiStore.getState().setMapSettingsOpen(true)}
+        className="pointer-events-auto -mx-1 shrink-0 rounded px-1 hover:bg-panel-raised hover:text-fg"
+      >
+        {t('mapSettings.status', { unit: units.name || t('units.mapUnit') })}
+        {symmetryMode !== 'none' && (
+          <span className="hidden @md:inline"> · {t('mapSettings.statusSymmetry', { mode: t(`mapSettings.modes.${symmetryMode}`) })}</span>
+        )}
+      </button>
       <span className="hidden shrink-0 @lg:inline">{t('status.grid', { size: formatNumber(gridSize) })}</span>
       <span className="hidden min-w-0 truncate @sm:inline">{snapToGrid ? t('status.snapOn') : t('status.snapOff')}</span>
     </div>

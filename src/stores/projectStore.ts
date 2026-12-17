@@ -55,6 +55,16 @@ import {
   type ObjectTypePatch,
 } from '@/core/model/objectTypes';
 import { addObject, createId, createProject, DEFAULT_OBJECT_FILL } from '@/core/model/project';
+import {
+  addRoute,
+  changeRouteKind,
+  removeRoutePoint,
+  reverseRoute,
+  routeThroughObjects,
+  updateRoute,
+  type RoutePatch,
+} from '@/core/model/routes';
+import { mirrorCopy } from '@/core/model/symmetry';
 import { nextObjectName } from '@/features/objects/naming';
 import type { PlaceType } from '@/stores/uiStore';
 import type {
@@ -70,6 +80,10 @@ import type {
   ObjectImage,
   PixelAsset,
   Project,
+  Route,
+  RouteKind,
+  Symmetry,
+  Units,
 } from '@/core/model/schema';
 import { record, redo, undo, type History } from '@/features/history/history';
 
@@ -152,6 +166,18 @@ interface ProjectState {
   updateLink: (linkId: string, patch: LinkPatch) => void;
   changeLinkType: (linkId: string, type: LinkType) => void;
   reverseLink: (linkId: string) => void;
+
+  addRoute: (route: Route) => void;
+  updateRoute: (routeId: string, patch: RoutePatch) => void;
+  changeRouteKind: (routeId: string, kind: RouteKind) => void;
+  removeRoutePoint: (routeId: string, index: number) => void;
+  reverseRoute: (routeId: string) => void;
+  /** Adds a route through the centers of objects (checkpoints in their number order). */
+  addRouteThroughObjects: (objectIds: readonly string[], name: string) => Route;
+  setUnits: (patch: Partial<Units>) => void;
+  setSymmetry: (patch: Partial<Symmetry>) => void;
+  /** Adds mirrored copies of the items (symmetry axis) and returns them. */
+  mirrorCopy: (items: ItemRefs) => ItemRefs;
 }
 
 type DocumentState = Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'>;
@@ -337,6 +363,32 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     updateLink: (linkId, patch) => commit(updateLink(get().project, linkId, patch)),
     changeLinkType: (linkId, type) => commit(changeLinkType(get().project, linkId, type)),
     reverseLink: (linkId) => commit(reverseLink(get().project, linkId)),
+
+    addRoute: (route) => commit(addRoute(get().project, route)),
+    updateRoute: (routeId, patch) => commit(updateRoute(get().project, routeId, patch)),
+    changeRouteKind: (routeId, kind) => commit(changeRouteKind(get().project, routeId, kind)),
+    removeRoutePoint: (routeId, index) => commit(removeRoutePoint(get().project, routeId, index)),
+    reverseRoute: (routeId) => commit(reverseRoute(get().project, routeId)),
+    addRouteThroughObjects: (objectIds, name) => {
+      const route = routeThroughObjects(get().project, objectIds, name);
+      commit(addRoute(get().project, route));
+      return route;
+    },
+    setUnits: (patch) => {
+      const units = { ...get().project.units, ...patch };
+      if (units.name.length > 16 || !(units.scale > 0) || !(units.speed >= 0) || !Number.isFinite(units.speed)) return;
+      commit({ ...get().project, units: { ...units, name: units.name.trim() } });
+    },
+    setSymmetry: (patch) => {
+      const symmetry = { ...get().project.symmetry, ...patch };
+      if (!Number.isFinite(symmetry.x) || !Number.isFinite(symmetry.y)) return;
+      commit({ ...get().project, symmetry });
+    },
+    mirrorCopy: (items) => {
+      const result = mirrorCopy(get().project, items);
+      if (result.project !== get().project) commit(result.project);
+      return result.items;
+    },
 
     addImageObject: (rect, asset) => {
       const object: MapObject = {

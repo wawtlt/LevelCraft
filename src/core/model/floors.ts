@@ -158,6 +158,9 @@ export function duplicateFloor(
       renamed.set(`note:${n.id}`, newId());
       return { ...n, id: renamed.get(`note:${n.id}`)!, floorId: id };
     });
+  const copiedRoutes = project.routes
+    .filter((r) => r.floorId === source.id)
+    .map((r) => ({ ...r, id: newId(), floorId: id, points: r.points.map((p) => ({ ...p })) }));
   const copiedLinks = project.links.flatMap((l) => {
     const from = renamed.get(`${l.from.kind}:${l.from.id}`);
     const to = renamed.get(`${l.to.kind}:${l.to.id}`);
@@ -170,6 +173,7 @@ export function duplicateFloor(
       objects: [...project.objects, ...copiedObjects],
       notes: [...project.notes, ...copiedNotes],
       links: [...project.links, ...copiedLinks],
+      routes: [...project.routes, ...copiedRoutes],
     },
     [...project.floors, copy],
   );
@@ -178,7 +182,7 @@ export function duplicateFloor(
 }
 
 /**
- * Removes a floor with every object and note on it (and their links). Connection stops on the
+ * Removes a floor with every object, note and route on it (and their links). Connection stops on the
  * floor are dropped, and connections left with fewer than two stops are removed. The last
  * floor cannot be removed.
  */
@@ -190,6 +194,7 @@ export function removeFloor(project: Project, floorId: string): Project {
       ...project,
       objects: project.objects.filter((o) => o.floorId !== floorId),
       notes: project.notes.filter((n) => n.floorId !== floorId),
+      routes: project.routes.filter((r) => r.floorId !== floorId),
       connections: detachFloorFromConnections(project.connections, floorId),
     }),
     project.floors.filter((f) => f.id !== floorId),

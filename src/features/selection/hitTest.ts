@@ -14,10 +14,11 @@ import type { Point } from '@/core/geometry/types';
 import { screenToWorld, worldToScreen, type Viewport } from '@/core/geometry/viewport';
 import { stopsOnFloor } from '@/core/model/connections';
 import { distanceToSegment } from '@/core/geometry/linkGeometry';
-import { linkIdsOf, noteIdsOf, type ItemRefs, type StopRef } from '@/core/model/edit';
+import { linkIdsOf, noteIdsOf, routeIdsOf, type ItemRefs, type StopRef } from '@/core/model/edit';
+import { routeSegments, routesOnFloor } from '@/core/model/routes';
 import { NOTE_TITLE_HEIGHT, noteRect } from '@/core/model/notes';
 import { objectsOnFloor } from '@/core/model/project';
-import type { LinkEnd, MapObject, Note, Project } from '@/core/model/schema';
+import type { LinkEnd, MapObject, Note, Project, Route } from '@/core/model/schema';
 import { MARKER_RADIUS } from '@/features/connections/connectionStyle';
 import { layoutLinks } from '@/features/links/linkLayout';
 
@@ -42,7 +43,19 @@ export type Hit =
   | { type: 'noteToggle'; noteId: string }
   | { type: 'note'; noteId: string }
   | { type: 'link'; linkId: string }
-  | { type: 'farEnd'; linkId: string; end: LinkEnd };
+  | { type: 'farEnd'; linkId: string; end: LinkEnd }
+  | { type: 'route'; routeId: string }
+  /** A point of the selected route (drag to move, double-click to delete). */
+  | { type: 'routePoint'; routeId: string; index: number }
+  /** The middle of a segment of the selected route: drag to add a point there. */
+  | { type: 'routeInsert'; routeId: string; index: number };
+
+/** Pointer distance that still hits a route line, in screen pixels. */
+export const ROUTE_HIT_DISTANCE = 5;
+/** Radius of a route point handle, in screen pixels. */
+export const ROUTE_POINT_RADIUS = 4.5;
+/** Segments shorter than this (screen px) get no "add point" handle. */
+export const MIN_INSERT_SEGMENT = 24;
 
 export interface HitContext {
   project: Project;
@@ -56,17 +69,62 @@ export interface HitContext {
 /** The one selected object, when exactly one object (and nothing else) is selected. */
 export function singleSelectedObject(project: Project, selection: ItemRefs): MapObject | null {
   if (selection.objectIds.length !== 1 || selection.stops.length > 0) return null;
-  if (noteIdsOf(selection).length > 0 || linkIdsOf(selection).length > 0) return null;
+  if (noteIdsOf(selection).length > 0 || linkIdsOf(selection).length > 0 || routeIdsOf(selection).length > 0) return null;
   return project.objects.find((o) => o.id === selection.objectIds[0]) ?? null;
 }
 
 /** The one selected note (expanded notes only can be resized). */
 export function singleSelectedNote(project: Project, selection: ItemRefs): Note | null {
   const noteIds = noteIdsOf(selection);
-  if (noteIds.length !== 1 || selection.objectIds.length > 0 || selection.stops.length > 0 || linkIdsOf(selection).length > 0) {
+  if (
+    noteIds.length !== 1 ||
+    selection.objectIds.length > 0 ||
+    selection.stops.length > 0 ||
+    linkIdsOf(selection).length > 0 ||
+    routeIdsOf(selection).length > 0
+  ) {
     return null;
   }
   return project.notes.find((n) => n.id === noteIds[0]) ?? null;
+}
+
+/** The one selected route (its points can be edited). */
+export function singleSelectedRoute(project: Project, selection: ItemRefs): Route | null {
+  const routeIds = routeIdsOf(selection);
+  if (
+    routeIds.length !== 1 ||
+    selection.objectIds.length > 0 ||
+    selection.stops.length > 0 ||
+    noteIdsOf(selection).length > 0 ||
+    linkIdsOf(selection).length > 0
+  ) {
+    return null;
+  }
+  return project.routes.find((r) => r.id === routeIds[0]) ?? null;
+}
+
+/** Screen positions of a route's point handles and "add point" handles (segment middles). */
+export function routeHandles(route: Route, viewport: Viewport) {
+  const points = route.points.map((p, index) => ({ index, point: worldToScreen(viewport, p) }));
+  const inserts = routeSegments(route).flatMap(([a, b], i) => {
+    const sa = worldToScreen(viewport, a);
+    const sb = worldToScreen(viewport, b);
+    if (Math.hypot(sb.x - sa.x, sb.y - sa.y) < MIN_INSERT_SEGMENT) return [];
+    return [{ index: i + 1, point: { x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2 } }];
+  });
+  return { points, inserts };
+}
+
+/** The route line under the pointer (topmost first). */
+export function hitRouteLine(screen: Point, project: Project, floorId: string, viewport: Viewport): Route | null {
+  const routes = routesOnFloor(project, floorId);
+  for (let i = routes.length - 1; i >= 0; i--) {
+    const route = routes[i]!;
+    for (const [a, b] of routeSegments(route)) {
+      if (distanceToSegment(screen, worldToScreen(viewport, a), worldToScreen(viewport, b)) <= ROUTE_HIT_DISTANCE) return route;
+    }
+  }
+  return null;
 }
 
 /** Screen positions of a note's resize handles (no rotation handle). */
@@ -132,6 +190,22 @@ export function hitTest(screen: Point, ctx: HitContext & { skipLinks?: boolean }
     }
   }
 
+  const route = singleSelectedRoute(ctx.project, ctx.selection);
+  if (route && route.floorId === ctx.floorId) {
+    const { points, inserts } = routeHandles(route, ctx.viewport);
+    for (let i = points.length - 1; i >= 0; i--) {
+      const { index, point } = points[i]!;
+      if (Math.hypot(screen.x - point.x, screen.y - point.y) <= ROUTE_POINT_RADIUS + HIT_SLOP) {
+        return { type: 'routePoint', routeId: route.id, index };
+      }
+    }
+    for (const { index, point } of inserts) {
+      if (Math.hypot(screen.x - point.x, screen.y - point.y) <= ROUTE_POINT_RADIUS + HIT_SLOP) {
+        return { type: 'routeInsert', routeId: route.id, index };
+      }
+    }
+  }
+
   const stops = stopsOnFloor(ctx.project.connections, ctx.floorId);
   for (let i = stops.length - 1; i >= 0; i--) {
     const { connection, stop, index } = stops[i]!;
@@ -159,6 +233,11 @@ export function hitTest(screen: Point, ctx: HitContext & { skipLinks?: boolean }
     }
   }
 
+  if (!ctx.skipLinks) {
+    const line = hitRouteLine(screen, ctx.project, ctx.floorId, ctx.viewport);
+    if (line) return { type: 'route', routeId: line.id };
+  }
+
   if (annotations) {
     const notes = notesOnFloor(ctx.project, ctx.floorId);
     for (let i = notes.length - 1; i >= 0; i--) {
@@ -183,6 +262,9 @@ export function hitTest(screen: Point, ctx: HitContext & { skipLinks?: boolean }
 /** Items touched by a selection box (world bounds) on a floor. */
 export function itemsInBounds(project: Project, floorId: string, bounds: Bounds, annotations = true): ItemRefs {
   return {
+    routeIds: routesOnFloor(project, floorId)
+      .filter((r) => boundsIntersect(pointsBounds(r.points), bounds))
+      .map((r) => r.id),
     noteIds: annotations
       ? notesOnFloor(project, floorId)
           .filter((n) => boundsIntersect(rectBounds(noteRect(n)), bounds))
@@ -197,8 +279,24 @@ export function itemsInBounds(project: Project, floorId: string, bounds: Bounds,
   };
 }
 
-/** Point that snapping aligns while dragging: an object's / note's top-left, or a stop itself. */
+function pointsBounds(points: readonly Point[]): Bounds {
+  return {
+    minX: Math.min(...points.map((p) => p.x)),
+    minY: Math.min(...points.map((p) => p.y)),
+    maxX: Math.max(...points.map((p) => p.x)),
+    maxY: Math.max(...points.map((p) => p.y)),
+  };
+}
+
+/**
+ * Point that snapping aligns while dragging: an object's / note's top-left, a stop itself, or
+ * a route's first point.
+ */
 export function moveAnchor(project: Project, hit: Hit): Point | null {
+  if (hit.type === 'route') {
+    const first = project.routes.find((r) => r.id === hit.routeId)?.points[0];
+    return first ? { x: first.x, y: first.y } : null;
+  }
   if (hit.type === 'stop') {
     const stop = project.connections.find((c) => c.id === hit.ref.connectionId)?.stops[hit.ref.index];
     return stop ? { x: stop.x, y: stop.y } : null;
@@ -224,9 +322,10 @@ export function resizeCursor(handle: ResizeHandle, rotation: number): (typeof RE
   return RESIZE_CURSORS[bucket]!;
 }
 
-/** Every object, connection stop and note on a floor (Ctrl+A). */
+/** Every object, connection stop, note and route on a floor (Ctrl+A). */
 export function allItemsOnFloor(project: Project, floorId: string, annotations = true): ItemRefs {
   return {
+    routeIds: routesOnFloor(project, floorId).map((r) => r.id),
     noteIds: annotations ? notesOnFloor(project, floorId).map((n) => n.id) : [],
     objectIds: objectsOnFloor(project, floorId).map((o) => o.id),
     stops: stopsOnFloor(project.connections, floorId).map(({ connection, index }) => ({

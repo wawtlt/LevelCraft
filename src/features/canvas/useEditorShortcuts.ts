@@ -7,7 +7,16 @@ import { useSelectionStore } from '@/features/selection/selectionStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore, type ToolId } from '@/stores/uiStore';
 
-const TOOL_KEYS: Record<string, ToolId> = { v: 'select', h: 'pan', r: 'rect', c: 'connect', n: 'note', l: 'link' };
+const TOOL_KEYS: Record<string, ToolId> = {
+  v: 'select',
+  h: 'pan',
+  r: 'rect',
+  c: 'connect',
+  n: 'note',
+  l: 'link',
+  w: 'route',
+  m: 'measure',
+};
 
 const ARROWS: Record<string, { x: number; y: number }> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -77,7 +86,7 @@ function handleSelectionKey(e: KeyboardEvent): boolean {
 }
 
 /**
- * Global editor shortcuts: V / H / R / C / N / L switch tools, holding Space pans the canvas,
+ * Global editor shortcuts: V / H / R / C / N / L / W / M switch tools, holding Space pans the canvas,
  * Ctrl+S saves, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo, Ctrl+A selects everything on the floor,
  * Delete removes the selection, arrows nudge it, Escape clears it.
  */

@@ -39,6 +39,7 @@ export function createObjectType(input: ObjectTypeInput, newId: IdGenerator = cr
     height: input.height ?? 1,
     fields: input.fields ?? [],
     source: input.source ?? '',
+    blocksSight: input.blocksSight ?? false,
   };
 }
 
@@ -219,7 +220,8 @@ export const TYPE_LIBRARY_FORMAT = 'levelcraft-object-types';
 const TypeLibrarySchema = z.object({
   format: z.literal(TYPE_LIBRARY_FORMAT),
   version: z.literal(1),
-  types: z.array(ObjectTypeSchema),
+  // Libraries written before sight lines existed have no `blocksSight`.
+  types: z.array(ObjectTypeSchema.extend({ blocksSight: z.boolean().default(false) })),
 });
 
 export function serializeTypeLibrary(types: readonly ObjectType[]): string {

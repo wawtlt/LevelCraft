@@ -25,6 +25,15 @@ your projects stay in your own browser.
 - **Pixel images**: import top-down PNG / JPEG / WebP / SVG pictures into an image
   library, assign them to objects (fit, offset, scale, rotation, opacity), and switch
   between shapes, pixel and combined view.
+- **Notes and link lines**: design notes on the map and typed lines between objects and
+  notes (also across floors).
+- **Genres and object types**: pick the game genre(s); an object library with built-in kits
+  (common, FPS / TPS, racing, horror, RPG / action) and your own object types with icons
+  and custom fields.
+- **Routes and measuring**: player / enemy / patrol routes and racing lines with length,
+  lap and travel time; a measure tool with a simple top-down line-of-sight check; your own
+  units (e.g. 1 map unit = 2 m); a symmetry axis with mirrored copies and a check for
+  objects without a counterpart.
 - **Files**: JSON project files (validated, versioned, images embedded) and PNG / SVG
   images per floor.
 - **Languages**: English and Japanese.
@@ -49,6 +58,8 @@ GitHub Pages (`.github/workflows/pages.yml`).
 | Keys | Action |
 | --- | --- |
 | <kbd>V</kbd> / <kbd>H</kbd> / <kbd>R</kbd> / <kbd>C</kbd> | Select / Pan / Rectangle / Connection tool |
+| <kbd>N</kbd> / <kbd>L</kbd> / <kbd>W</kbd> / <kbd>M</kbd> | Note / Link line / Route / Measure tool |
+| Route tool: double-click or <kbd>Enter</kbd> | Finish the route (<kbd>Backspace</kbd>: remove the last point) |
 | <kbd>Space</kbd> + drag, middle-button drag | Pan |
 | Mouse wheel | Zoom |
 | <kbd>Alt</kbd> while dragging | No snapping |
@@ -110,7 +121,7 @@ agents) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing things.
 | 7 | Pixel images: image library, pictures on objects, shapes / pixel / combined view | Done (unreleased) |
 | 8 | Notes, link lines and gimmick design | Done (unreleased) |
 | 9 | Genres, object library (FPS / TPS, racing, horror, RPG kits), custom object types | Done (unreleased) |
-| 10 | Routes and measurement: paths, racing line, distances, units, sight lines | Planned |
+| 10 | Routes and measurement: paths, racing line, distances, units, sight lines, symmetry | Done (unreleased) |
 | 11 | Layers, draw order, image library tags / search | Planned |
 | 12 | Phone and tablet layouts, touch gestures | Planned |
 | 13 | Map templates (built-in and your own) | Planned |

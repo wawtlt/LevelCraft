@@ -194,7 +194,7 @@ describe('migration v3 → v4', () => {
     const { project } = setup();
     const { genres: _g, modes: _m, objectTypes: _t, ...v3 } = { ...project, schemaVersion: 3 };
     const migrated = migrate(v3);
-    expect(migrated).toMatchObject({ ok: true, from: 3, doc: { schemaVersion: 4, genres: [], modes: [], objectTypes: [] } });
+    expect(migrated).toMatchObject({ ok: true, from: 3, doc: { schemaVersion: 5, genres: [], modes: [], objectTypes: [] } });
     const loaded = deserializeProject(JSON.stringify(v3));
     expect(loaded).toMatchObject({ ok: true, migratedFrom: 3 });
   });

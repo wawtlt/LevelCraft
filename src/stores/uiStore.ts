@@ -1,6 +1,7 @@
 import { create } from 'zustand';
+import type { RouteKind } from '@/core/model/schema';
 
-export type ToolId = 'select' | 'pan' | 'rect' | 'connect' | 'note' | 'link';
+export type ToolId = 'select' | 'pan' | 'rect' | 'connect' | 'note' | 'link' | 'route' | 'measure';
 
 /**
  * Object type armed in the object library: the rectangle tool then places objects of it.
@@ -79,6 +80,15 @@ interface UiState {
   setEditingTypeId: (typeId: string | null) => void;
   /** Arms a type (rectangle tool) or disarms it (back to the select tool). */
   setPlaceType: (type: PlaceType | null) => void;
+  /** Kind of the next route drawn with the route tool. */
+  routeKind: RouteKind;
+  setRouteKind: (kind: RouteKind) => void;
+  /** Outline objects that have no mirrored counterpart (symmetry check). */
+  symmetryCheck: boolean;
+  setSymmetryCheck: (on: boolean) => void;
+  /** Map settings dialog (units, symmetry) is open. */
+  mapSettingsOpen: boolean;
+  setMapSettingsOpen: (open: boolean) => void;
   toggleGrid: () => void;
   toggleSnap: () => void;
   setSpacePan: (active: boolean) => void;
@@ -115,6 +125,12 @@ export const useUiStore = create<UiState>()((set) => ({
   editingTypeId: null,
   setEditingTypeId: (editingTypeId) => set({ editingTypeId }),
   setPlaceType: (placeType) => set(placeType ? { placeType, activeTool: 'rect' } : { placeType: null, activeTool: 'select' }),
+  routeKind: 'player',
+  setRouteKind: (routeKind) => set({ routeKind }),
+  symmetryCheck: false,
+  setSymmetryCheck: (symmetryCheck) => set({ symmetryCheck }),
+  mapSettingsOpen: false,
+  setMapSettingsOpen: (mapSettingsOpen) => set({ mapSettingsOpen }),
   toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
   toggleSnap: () => set((s) => ({ snapToGrid: !s.snapToGrid })),
   setSpacePan: (spacePan) => set({ spacePan }),

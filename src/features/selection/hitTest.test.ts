@@ -6,6 +6,7 @@ import { addObject, createProject } from '@/core/model/project';
 import type { MapObject, Project } from '@/core/model/schema';
 import { addLink, addNote, createLink, createNote } from '@/core/model/notes';
 import { layoutLinks } from '@/features/links/linkLayout';
+import { addRoute, createRoute } from '@/core/model/routes';
 import { allItemsOnFloor, hitLinkable, hitTest, itemsInBounds, moveAnchor, resizeCursor, singleSelectedObject } from './hitTest';
 
 // Viewport: origin at screen (0, 0), 10 px per unit.
@@ -98,11 +99,13 @@ describe('itemsInBounds', () => {
   it('selects intersecting objects and contained stops on the floor', () => {
     const { project, g } = setup();
     expect(itemsInBounds(project, g, { minX: 0, minY: 0, maxX: 3.5, maxY: 4.5 })).toEqual({
+      routeIds: [],
       noteIds: [],
       objectIds: ['bottom'],
       stops: [],
     });
     expect(itemsInBounds(project, g, { minX: 5.5, minY: 4.5, maxX: 6.5, maxY: 5.5 })).toEqual({
+      routeIds: [],
       noteIds: [],
       objectIds: ['bottom', 'top'],
       stops: [{ connectionId: 'st', index: 0 }],
@@ -181,5 +184,32 @@ describe('notes and link lines', () => {
   it('notes move from their top-left corner', () => {
     const { project } = annotated();
     expect(moveAnchor(project, { type: 'note', noteId: 'n1' })).toEqual({ x: 17, y: 3 });
+  });
+});
+
+describe('routes', () => {
+  function withRoute() {
+    const { project, g } = setup();
+    // Far from the objects: (20, 20) → (40, 20) → (40, 30).
+    const route = createRoute({ floorId: g, name: 'R', points: [{ x: 20, y: 20 }, { x: 40, y: 20 }, { x: 40, y: 30 }] }, () => 'route');
+    return { project: addRoute(project, route), g };
+  }
+
+  it('hits the line, and the points and segment middles of the selected route', () => {
+    const { project, g } = withRoute();
+    const ctx = { project, floorId: g, viewport, selection: EMPTY_ITEMS };
+    expect(hitTest({ x: 300, y: 203 }, ctx)).toEqual({ type: 'route', routeId: 'route' });
+    expect(hitTest({ x: 300, y: 215 }, ctx)).toBeNull();
+    const selected = { ...ctx, selection: { objectIds: [], stops: [], routeIds: ['route'] } };
+    expect(hitTest({ x: 400, y: 201 }, selected)).toEqual({ type: 'routePoint', routeId: 'route', index: 1 });
+    expect(hitTest({ x: 300, y: 200 }, selected)).toEqual({ type: 'routeInsert', routeId: 'route', index: 1 });
+    expect(moveAnchor(project, { type: 'route', routeId: 'route' })).toEqual({ x: 20, y: 20 });
+  });
+
+  it('are boxed and selected with everything on the floor', () => {
+    const { project, g } = withRoute();
+    expect(itemsInBounds(project, g, { minX: 35, minY: 25, maxX: 45, maxY: 35 }).routeIds).toEqual(['route']);
+    expect(itemsInBounds(project, g, { minX: 0, minY: 0, maxX: 10, maxY: 10 }).routeIds).toEqual([]);
+    expect(allItemsOnFloor(project, g).routeIds).toEqual(['route']);
   });
 });

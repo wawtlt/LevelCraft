@@ -41,6 +41,7 @@ export function objectTypeFromKit(kitId: string, kitType: KitType, text: KitType
         };
       }),
       source: kitSource(kitId, kitType.key),
+      blocksSight: kitType.blocksSight ?? false,
     },
     newId,
   );

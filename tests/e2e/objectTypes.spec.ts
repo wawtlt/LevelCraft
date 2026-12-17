@@ -129,7 +129,7 @@ test('types travel in project files and type libraries, and show in SVG export',
     objectTypes: Array<{ id: string; name: string; source: string }>;
     objects: Array<{ typeId?: string; properties: Record<string, unknown> }>;
   };
-  expect(data.schemaVersion).toBe(4);
+  expect(data.schemaVersion).toBe(5);
   expect(data.genres).toEqual(['fps']);
   expect(data.modes).toEqual(['fps.bombDefusal']);
   expect(data.objectTypes.map((t) => t.source)).toEqual(['shooter.bombSite', 'shooter.attackerSpawn']);
