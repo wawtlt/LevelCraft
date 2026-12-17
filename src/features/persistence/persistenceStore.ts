@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import { referencedBlobIds } from '@/core/model/assets';
 import { createId } from '@/core/model/project';
 import type { Project } from '@/core/model/schema';
-import { deserializeProject } from '@/core/model/serialization';
+import { deserializeProjectFile } from '@/core/model/serialization';
+import { collectProjectBlobs, pruneImageCache, removeOrphanBlobs, storeEmbeddedImages } from '@/features/assets/imageStore';
 import { useProjectStore } from '@/stores/projectStore';
 import * as repository from './repository';
 
@@ -75,6 +77,11 @@ function adopt(project: Project, status: SaveStatus) {
   baseline = project;
   useProjectStore.getState().loadProject(project);
   setStatus(status);
+  // Undo history is empty now: images the document no longer uses can go.
+  pruneImageCache(referencedBlobIds(project));
+  collectProjectBlobs(project.id, referencedBlobIds(project)).catch((error: unknown) =>
+    console.warn('Cleaning up unused images failed', error),
+  );
 }
 
 export async function createNewProject(): Promise<void> {
@@ -96,14 +103,27 @@ export async function openProject(id: string): Promise<{ ok: true } | { ok: fals
   return { ok: true };
 }
 
-/** Imports a project file as a new local project (fresh id, so nothing is overwritten). */
-export async function importProjectText(text: string): Promise<{ ok: true } | { ok: false; errors: string[] }> {
-  const result = deserializeProject(text);
+/**
+ * Imports a project file as a new local project (fresh id, so nothing is overwritten).
+ * Embedded images are stored under fresh ids too; `missingImages` names library entries whose
+ * picture was not in the file.
+ */
+export async function importProjectText(
+  text: string,
+): Promise<{ ok: true; missingImages: string[] } | { ok: false; errors: string[] }> {
+  const result = deserializeProjectFile(text);
   if (!result.ok) return result;
   await flush();
-  adopt({ ...result.project, id: createId() }, 'pending');
+  const id = createId();
+  const renamed = await storeEmbeddedImages(result.images, id);
+  const project: Project = {
+    ...result.project,
+    id,
+    assets: result.project.assets.map((a) => ({ ...a, blobId: renamed.get(a.blobId) ?? a.blobId })),
+  };
+  adopt(project, 'pending');
   await saveNow();
-  return { ok: true };
+  return { ok: true, missingImages: result.missingImages };
 }
 
 export const listProjects = repository.listProjects;
@@ -125,6 +145,14 @@ export async function initPersistence(): Promise<void> {
     }
   }
   baseline ??= useProjectStore.getState().project;
+  removeOrphanBlobs(useProjectStore.getState().project.id).catch((error: unknown) =>
+    console.warn('Cleaning up unused images failed', error),
+  );
+
+  // Decoded images of pictures the document dropped are freed (undo reloads them on demand).
+  useProjectStore.subscribe((state, previous) => {
+    if (state.project.assets !== previous.project.assets) pruneImageCache(referencedBlobIds(state.project));
+  });
 
   useProjectStore.subscribe((state, previous) => {
     if (state.project === previous.project || state.project === baseline) return;

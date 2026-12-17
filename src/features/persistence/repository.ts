@@ -1,6 +1,7 @@
 import type { Project } from '@/core/model/schema';
 import { loadProjectData, type LoadResult } from '@/core/model/serialization';
 import { db, type ProjectSummary, type StoredProject } from './db';
+import { deleteProjectBlobs } from '@/features/assets/imageStore';
 
 const LAST_PROJECT_KEY = 'levelcraft.lastProjectId';
 
@@ -33,6 +34,7 @@ export async function loadProject(id: string): Promise<LoadResult | null> {
 
 export async function deleteProject(id: string): Promise<void> {
   await db.projects.delete(id);
+  await deleteProjectBlobs(id);
   if (lastProjectId() === id) localStorage.removeItem(LAST_PROJECT_KEY);
 }
 

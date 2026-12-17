@@ -10,7 +10,7 @@ import { createNewProject, saveNow } from '@/features/persistence/persistenceSto
 import { setLanguage } from '@/i18n';
 import { isLanguage, LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '@/i18n/language';
 import { useProjectStore } from '@/stores/projectStore';
-import { useUiStore, type ToolId } from '@/stores/uiStore';
+import { useUiStore, type ToolId, type ViewMode } from '@/stores/uiStore';
 import type { IconName } from '@/components/ui/Icon';
 import { ProjectTitle } from './ProjectTitle';
 
@@ -25,8 +25,19 @@ const TOOLS: ReadonlyArray<{
   { id: 'connect', icon: 'link', labelKey: 'toolbar.toolConnect' },
 ];
 
-function Divider() {
-  return <div className="mx-1.5 h-5 w-px shrink-0 bg-line" aria-hidden="true" />;
+const VIEWS: ReadonlyArray<{
+  id: ViewMode;
+  icon: IconName;
+  labelKey: 'toolbar.viewShapes' | 'toolbar.viewPixel' | 'toolbar.viewCombined';
+}> = [
+  { id: 'shapes', icon: 'shapes', labelKey: 'toolbar.viewShapes' },
+  { id: 'pixel', icon: 'image', labelKey: 'toolbar.viewPixel' },
+  { id: 'combined', icon: 'combined', labelKey: 'toolbar.viewCombined' },
+];
+
+/** `wideOnly`: dropped below the lg breakpoint, where every pixel of toolbar width counts. */
+function Divider({ wideOnly = false }: { wideOnly?: boolean }) {
+  return <div className={`mx-1.5 h-5 w-px shrink-0 bg-line ${wideOnly ? 'hidden lg:block' : ''}`} aria-hidden="true" />;
 }
 
 export function TopToolbar() {
@@ -37,6 +48,9 @@ export function TopToolbar() {
   const toggleGrid = useUiStore((s) => s.toggleGrid);
   const snapToGrid = useUiStore((s) => s.snapToGrid);
   const toggleSnap = useUiStore((s) => s.toggleSnap);
+  const viewMode = useUiStore((s) => s.viewMode);
+  const setViewMode = useUiStore((s) => s.setViewMode);
+  const currentView = VIEWS.find((v) => v.id === viewMode) ?? VIEWS[0]!;
   const zoom = useViewportStore((s) => zoomOf(s.viewport));
   const zoomStep = useViewportStore((s) => s.zoomStep);
   const resetView = useViewportStore((s) => s.resetView);
@@ -60,7 +74,7 @@ export function TopToolbar() {
         <span className="hidden text-sm font-semibold tracking-tight lg:inline">{t('app.name')}</span>
       </div>
 
-      <Divider />
+      <Divider wideOnly />
       <IconButton icon="filePlus" label={t('toolbar.newProject')} onClick={() => void createNewProject()} />
       <IconButton icon="folder" label={t('toolbar.open')} onClick={() => setDialog('projects')} />
       <IconButton icon="save" label={t('toolbar.save')} onClick={() => void saveNow()} />
@@ -68,7 +82,7 @@ export function TopToolbar() {
       <Divider />
       <ProjectTitle />
 
-      <Divider />
+      <Divider wideOnly />
       <IconButton icon="undo" label={t('toolbar.undo')} onClick={undo} disabled={!canUndo} />
       <IconButton icon="redo" label={t('toolbar.redo')} onClick={redo} disabled={!canRedo} />
 
@@ -86,6 +100,27 @@ export function TopToolbar() {
       </div>
 
       <div className="min-w-2 flex-1" />
+
+      <div role="group" aria-label={t('toolbar.viewMode')} className="hidden shrink-0 items-center gap-0.5 lg:flex">
+        {VIEWS.map((view) => (
+          <IconButton
+            key={view.id}
+            icon={view.icon}
+            label={t(view.labelKey)}
+            active={viewMode === view.id}
+            onClick={() => setViewMode(view.id)}
+          />
+        ))}
+      </div>
+      {/* Narrow windows: one button that cycles through the view modes. */}
+      <span className="lg:hidden">
+        <IconButton
+          icon={currentView.icon}
+          label={t('toolbar.viewCycle', { mode: t(currentView.labelKey) })}
+          onClick={() => setViewMode(VIEWS[(VIEWS.indexOf(currentView) + 1) % VIEWS.length]!.id)}
+        />
+      </span>
+      <Divider wideOnly />
 
       <IconButton icon="grid" label={t('toolbar.grid')} active={showGrid} onClick={toggleGrid} />
       <IconButton icon="magnet" label={t('toolbar.snap')} active={snapToGrid} onClick={toggleSnap} />

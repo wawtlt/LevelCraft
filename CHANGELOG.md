@@ -5,6 +5,25 @@ All notable changes to LevelCraft are listed here. The format follows
 [Semantic Versioning](https://semver.org/). While the version is 0.x, the project file
 format may still change; every change comes with an automatic migration.
 
+## [Unreleased]
+
+### Pixel images
+
+- Image library (right sidebar): import PNG, JPEG, WebP and SVG images (button or drag
+  and drop), rename, replace, delete, pixel-art toggle, assign to the selected objects or
+  place as a new object (1 image pixel = 1 screen pixel at 100%).
+- Pictures on objects: fit (stretch / contain / cover), offset, scale, rotation, opacity,
+  clip to the box. Pictures move, resize and rotate with their object.
+- View modes: shapes, pixel and combined (toolbar; remembered).
+- SVG / PNG export in any view mode; JSON project files embed the images.
+- Every change is undoable and saved automatically; image bytes are stored apart from the
+  document in the browser.
+
+### Files
+
+- Project file format version 2 (`assets`, optional `objects[].image`). Version 1 files
+  are migrated automatically when opened or imported.
+
 ## [0.1.0] — 2026-12-18
 
 First public version.

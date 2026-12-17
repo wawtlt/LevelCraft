@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Circle, Layer, Line, Rect, Stage } from 'react-konva';
+import { Circle, Group, Layer, Line, Rect, Stage } from 'react-konva';
 import type { CenterRect } from '@/core/geometry/types';
 import { objectsOnFloor } from '@/core/model/project';
+import type { MapObject } from '@/core/model/schema';
+import { imageEntry, useImageCacheVersion } from '@/features/assets/imageStore';
+import { ObjectPicture } from '@/features/assets/ObjectPicture';
 import { ConnectionMarkers } from '@/features/connections/ConnectionMarkers';
 import { ConnectionToolBar } from '@/features/connections/ConnectionToolBar';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
@@ -45,6 +48,9 @@ export function MapCanvas() {
   const setCanvasSize = useViewportStore((s) => s.setCanvasSize);
   const showGrid = useUiStore((s) => s.showGrid);
   const activeTool = useUiStore((s) => s.activeTool);
+  const viewMode = useUiStore((s) => s.viewMode);
+  // Re-render when a picture finished loading.
+  useImageCacheVersion();
   const project = useProjectStore((s) => s.project);
   const activeFloorId = useProjectStore((s) => s.activeFloorId);
   const addRect = useProjectStore((s) => s.addRect);
@@ -68,6 +74,16 @@ export function MapCanvas() {
   const { draft, marquee, cursor, handlers } = useCanvasInteraction(containerRef, actions);
 
   const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
+  const assetById = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
+
+  /** The picture to draw for an object in the current view mode, once it has loaded. */
+  const pictureOf = (object: MapObject) => {
+    if (viewMode === 'shapes' || !object.image) return null;
+    const asset = assetById.get(object.image.assetId);
+    if (!asset) return null;
+    const entry = imageEntry(asset.blobId);
+    return entry.status === 'ready' ? { picture: object.image, asset, image: entry.image } : null;
+  };
   const selectedObjects = objects.filter((o) => selection.objectIds.includes(o.id));
   const single = singleSelectedObject(project, selection);
   // Handles only make sense where they can be used: with the select tool.
@@ -131,18 +147,29 @@ export function MapCanvas() {
             scaleX={viewport.scale}
             scaleY={viewport.scale}
           >
-            {objects.map((object) => (
-              <Rect
-                key={object.id}
-                {...centered(object)}
-                rotation={object.rotation}
-                fill={withAlpha(object.fill, canvasTheme.objectFillAlpha)}
-                stroke={object.fill}
-                strokeWidth={1}
-                strokeScaleEnabled={false}
-                perfectDrawEnabled={false}
-              />
-            ))}
+            {objects.map((object) => {
+              const picture = pictureOf(object);
+              // Pixel view shows only the picture; objects without one keep their shape so
+              // nothing disappears. Combined view outlines pictured objects.
+              const shape =
+                picture && viewMode === 'pixel' ? null : (
+                  <Rect
+                    {...centered(object)}
+                    rotation={object.rotation}
+                    fill={picture ? undefined : withAlpha(object.fill, canvasTheme.objectFillAlpha)}
+                    stroke={object.fill}
+                    strokeWidth={1}
+                    strokeScaleEnabled={false}
+                    perfectDrawEnabled={false}
+                  />
+                );
+              return (
+                <Group key={object.id} listening={false}>
+                  {picture && <ObjectPicture object={object} {...picture} />}
+                  {shape}
+                </Group>
+              );
+            })}
             {selectedObjects.map((object) => (
               <Rect
                 key={`sel-${object.id}`}

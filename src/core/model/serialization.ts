@@ -12,10 +12,13 @@ export type LoadResult = { ok: true; project: Project; migratedFrom: number | nu
 type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
 
 /**
- * Migrations keyed by the version they upgrade FROM. Empty while the format is at version 1;
- * the first breaking change adds `1: (doc) => ...` here, bumps SCHEMA_VERSION and adds tests.
+ * Migrations keyed by the version they upgrade FROM. Each one only adds or reshapes data so
+ * that nothing a user made is lost; validation runs after the last step.
  */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  /** v1 → v2: image library. Existing objects have no picture. */
+  1: (doc) => ({ ...doc, assets: Array.isArray(doc.assets) ? doc.assets : [] }),
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -65,6 +68,63 @@ export function deserializeProject(text: string): LoadResult {
     return { ok: false, errors: [`(root): invalid JSON — ${error instanceof Error ? error.message : String(error)}`] };
   }
   return loadProjectData(data);
+}
+
+/**
+ * Image bytes embedded in project files, keyed by `PixelAsset.blobId`, as base64 data URLs.
+ * The browser keeps them in IndexedDB instead; files carry them so one file is a whole project.
+ */
+export type EmbeddedImages = Record<string, string>;
+
+const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]*={0,2}$/;
+
+export function isImageDataUrl(value: unknown): value is string {
+  return typeof value === 'string' && IMAGE_DATA_URL.test(value);
+}
+
+export type FileLoadResult =
+  | { ok: true; project: Project; migratedFrom: number | null; images: EmbeddedImages; missingImages: string[] }
+  | { ok: false; errors: string[] };
+
+/** Project file text with the images the project uses embedded under `images`. */
+export function serializeProjectFile(project: Project, images: EmbeddedImages): string {
+  const used = new Set(project.assets.map((a) => a.blobId));
+  const embedded = Object.fromEntries(
+    Object.entries(images)
+      .filter(([blobId]) => used.has(blobId))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  return serializeProject(Object.keys(embedded).length > 0 ? ({ ...project, images: embedded } as Project) : project);
+}
+
+/**
+ * Parses a project file. Embedded images are checked (only PNG / JPEG / WebP / SVG data URLs);
+ * `missingImages` lists the names of assets whose picture is not in the file (they stay in the
+ * library and can be replaced).
+ */
+export function deserializeProjectFile(text: string): FileLoadResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, errors: [`(root): invalid JSON — ${error instanceof Error ? error.message : String(error)}`] };
+  }
+  const images: EmbeddedImages = {};
+  const errors: string[] = [];
+  if (isRecord(data) && data.images !== undefined) {
+    if (!isRecord(data.images)) errors.push('images: expected an object of data URLs');
+    else {
+      for (const [blobId, value] of Object.entries(data.images)) {
+        if (isImageDataUrl(value)) images[blobId] = value;
+        else errors.push(`images.${blobId}: not a PNG, JPEG, WebP or SVG data URL`);
+      }
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  const result = loadProjectData(data);
+  if (!result.ok) return result;
+  const missingImages = result.project.assets.filter((a) => !(a.blobId in images)).map((a) => a.name);
+  return { ...result, images, missingImages };
 }
 
 /** Project file text (JSON export). Stable key order, 2-space indent, trailing newline. */

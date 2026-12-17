@@ -1,7 +1,9 @@
+import { imageRectInBox } from '@/core/geometry/imageFit';
 import { clean, rectBounds, type Bounds } from '@/core/geometry/transform';
 import { stopsOnFloor } from '@/core/model/connections';
 import { objectsOnFloor } from '@/core/model/project';
-import type { Project } from '@/core/model/schema';
+import type { MapObject, Project } from '@/core/model/schema';
+import type { ViewMode } from '@/stores/uiStore';
 import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
 import { stopLabel } from '@/features/connections/labels';
 import { canvasTheme } from '@/styles/theme';
@@ -29,6 +31,23 @@ export interface SvgExportOptions {
   /** Title drawn in the top-left corner; omitted when empty. */
   title: string;
   pixelsPerUnit?: number;
+  /** Look of the objects (default shapes). Pictures need their data in `images`. */
+  view?: ViewMode;
+  /** Image data URLs by blob id (objects whose picture is missing here fall back to shapes). */
+  images?: Readonly<Record<string, string>>;
+}
+
+/** Blob ids of the pictures a floor export needs. */
+export function floorImageBlobIds(project: Project, floorId: string): string[] {
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+  return [
+    ...new Set(
+      objectsOnFloor(project, floorId).flatMap((o) => {
+        const asset = o.image ? assets.get(o.image.assetId) : undefined;
+        return asset ? [asset.blobId] : [];
+      }),
+    ),
+  ];
 }
 
 /** Formats numbers compactly for SVG attributes. */
@@ -104,6 +123,50 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
   if (!floor) throw new Error(`Unknown floor "${options.floorId}"`);
   const floorNames = new Map(project.floors.map((f) => [f.id, f.name]));
   const stroke = num(1.5 / px);
+  const view = options.view ?? 'shapes';
+  const images = options.images ?? {};
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+
+  // Each picture is stored once as a <symbol> and placed with <use>, however many objects show it.
+  const symbols = new Map<string, string>();
+  const symbolFor = (blobId: string, w: number, h: number, pixelated: boolean) => {
+    let id = symbols.get(blobId);
+    if (!id) {
+      id = `lc-image-${symbols.size + 1}`;
+      symbols.set(blobId, id);
+      defs.push(
+        `<symbol id="${id}" viewBox="0 0 ${num(w)} ${num(h)}" preserveAspectRatio="none">` +
+          `<image width="${num(w)}" height="${num(h)}" preserveAspectRatio="none"` +
+          `${pixelated ? ' style="image-rendering:pixelated"' : ''} href="${images[blobId]}"/></symbol>`,
+      );
+    }
+    return id;
+  };
+  const defs: string[] = [];
+  let clipCount = 0;
+
+  const pictureOf = (o: MapObject): string => {
+    if (view === 'shapes' || !o.image) return '';
+    const asset = assets.get(o.image.assetId);
+    if (!asset || images[asset.blobId] === undefined) return '';
+    const p = o.image;
+    const r = imageRectInBox(o.width, o.height, asset.width, asset.height, p);
+    const symbol = symbolFor(asset.blobId, asset.width, asset.height, asset.pixelated);
+    let clip = '';
+    if (p.clip) {
+      const clipId = `lc-clip-${++clipCount}`;
+      defs.push(
+        `<clipPath id="${clipId}"><rect x="${num(-o.width / 2)}" y="${num(-o.height / 2)}" width="${num(o.width)}" height="${num(o.height)}"/></clipPath>`,
+      );
+      clip = ` clip-path="url(#${clipId})"`;
+    }
+    return (
+      `<g class="picture"${clip}${p.opacity < 1 ? ` opacity="${num(p.opacity)}"` : ''}>` +
+      `<g transform="translate(${num(p.offsetX)} ${num(p.offsetY)}) rotate(${num(p.rotation)})">` +
+      `<use href="#${symbol}" x="${num(r.x - p.offsetX)}" y="${num(r.y - p.offsetY)}" width="${num(r.width)}" height="${num(r.height)}"/>` +
+      `</g></g>`
+    );
+  };
 
   const objects = objectsOnFloor(project, floor.id).map((o) => {
     const attrs = [
@@ -115,11 +178,19 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
       `data-height="${num(o.height)}"`,
       `data-rotation="${num(o.rotation)}"`,
     ].join(' ');
+    const picture = pictureOf(o);
+    const box = `x="${num(-o.width / 2)}" y="${num(-o.height / 2)}" width="${num(o.width)}" height="${num(o.height)}"`;
+    // Same rules as the canvas: pixel view hides the shape of pictured objects, combined
+    // view keeps only its outline.
+    const shape =
+      picture && view === 'pixel'
+        ? ''
+        : picture
+          ? `<rect ${box} fill="none" stroke="${o.fill}" stroke-width="${stroke}"/>`
+          : `<rect ${box} fill="${o.fill}" fill-opacity="${canvasTheme.objectFillAlpha}" stroke="${o.fill}" stroke-width="${stroke}"/>`;
     return (
       `<g ${attrs} transform="translate(${num(o.x)} ${num(o.y)}) rotate(${num(o.rotation)})">` +
-      `<title>${escapeXml(o.name)}</title>` +
-      `<rect x="${num(-o.width / 2)}" y="${num(-o.height / 2)}" width="${num(o.width)}" height="${num(o.height)}" ` +
-      `fill="${o.fill}" fill-opacity="${canvasTheme.objectFillAlpha}" stroke="${o.fill}" stroke-width="${stroke}"/></g>`
+      `<title>${escapeXml(o.name)}</title>${picture}${shape}</g>`
     );
   });
 
@@ -154,6 +225,7 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
       `viewBox="${num(b.minX)} ${num(b.minY)} ${num(b.maxX - b.minX)} ${num(b.maxY - b.minY)}" ` +
       `font-family="${FONT}" data-floor-id="${escapeXml(floor.id)}" data-floor-name="${escapeXml(floor.name)}" data-level="${floor.level}">`,
     `<rect x="${num(b.minX)}" y="${num(b.minY)}" width="${num(b.maxX - b.minX)}" height="${num(b.maxY - b.minY)}" fill="${canvasTheme.background}"/>`,
+    defs.length > 0 ? `<defs>${defs.join('')}</defs>` : '',
     options.grid ? gridLines(project, b, px) : '',
     `<g id="objects">${objects.join('')}</g>`,
     `<g id="connections">${links.join('')}${markers.join('')}</g>`,

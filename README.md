@@ -22,7 +22,11 @@ your projects stay in your own browser.
   properties panel for exact values, and undo / redo for everything.
 - **Saving**: projects are saved automatically in your browser; several projects can be
   kept side by side.
-- **Files**: JSON project files (validated, versioned) and PNG / SVG images per floor.
+- **Pixel images**: import top-down PNG / JPEG / WebP / SVG pictures into an image
+  library, assign them to objects (fit, offset, scale, rotation, opacity), and switch
+  between shapes, pixel and combined view.
+- **Files**: JSON project files (validated, versioned, images embedded) and PNG / SVG
+  images per floor.
 - **Languages**: English and Japanese.
 
 Everything runs in the browser. Nothing is uploaded anywhere.
@@ -61,13 +65,15 @@ GitHub Pages (`.github/workflows/pages.yml`).
 - **Project file (JSON)** — *Export → Project file*. Contains everything: floors (stable
   `id`, display `name`, `level`), objects (center `x`/`y`, `width`, `height`, `rotation`
   in degrees, `fill`, free-form `properties`) and connections (`kind`, `oneWay`, `stops`
-  referencing floors by id). Coordinates are abstract map units. Files carry a
+  referencing floors by id), the image library (`assets`, with the pictures embedded as
+  data URLs under `images`). Coordinates are abstract map units. Files carry a
   `schemaVersion`; older files are migrated on import, invalid ones are rejected with a
   reason. Import with *Open → Import JSON file*.
 - **SVG** — one file per floor, in map coordinates (an object at (3, 2) is at (3, 2) in the
   SVG). Objects and connection markers carry `data-*` attributes (id, name, position,
   size, rotation, kind), so engine-side scripts can read the plan.
 - **PNG** — the same picture as the SVG at 32 px per map unit × 1 / 2 / 4.
+- SVG and PNG can be exported in shapes, pixel or combined look.
 
 All floors are exported with the same frame, so floor images overlay exactly.
 
@@ -100,7 +106,11 @@ agents) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing things.
 | 3 | Inter-floor connections | Done |
 | 4 | Select / move / rotate / resize / multi-select, undo/redo | Done |
 | 5 | Local save, JSON import/export, PNG/SVG export | Done |
-| 6 | Test hardening, release preparation | Done (review pending) |
+| 6 | Test hardening, release preparation | Done |
+| 7 | Pixel images: image library, pictures on objects, shapes / pixel / combined view | Done (unreleased) |
+| 8 | Notes, link lines and gimmick design | Planned |
+| 9 | More UI languages (zh-CN, zh-TW, ko, es, fr, de, pt, ru) | Planned |
+| 10 | Co-editing on the local network (host + share key) | Planned |
 
 Ideas after 0.1.0: copy / paste, more object shapes, moving objects between floors,
 showing the floor below as a faint overlay, engine-specific exporters built on the JSON

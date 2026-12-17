@@ -6,6 +6,7 @@ import { normalizeDegrees } from '@/core/geometry/transform';
 import { CONNECTION_RULES } from '@/core/model/connectionRules';
 import type { StopRef } from '@/core/model/edit';
 import type { Connection, MapObject } from '@/core/model/schema';
+import { ObjectPictureFields } from '@/features/assets/ObjectPictureFields';
 import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
 import { routeSummary } from '@/features/connections/labels';
 import { useProjectStore } from '@/stores/projectStore';
@@ -70,6 +71,9 @@ function ObjectProperties({ object, floorName }: { object: MapObject; floorName:
         <FieldRow label={t('properties.fill')}>
           <ColorField label={t('properties.fill')} value={object.fill} onCommit={(fill) => update({ fill })} />
         </FieldRow>
+      </Section>
+      <Section title={t('properties.picture')}>
+        <ObjectPictureFields object={object} />
       </Section>
       <div className="px-3 py-3">
         <DangerButton

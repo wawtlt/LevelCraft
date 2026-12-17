@@ -4,10 +4,14 @@ import { CONNECTION_KINDS, validateConnection } from './connectionRules';
 /**
  * Project document schema.
  *
- * Version 1 is still unstable: it may change without a migration until the first public
- * release. After that, every breaking change bumps SCHEMA_VERSION and adds a migration.
+ * Every breaking change bumps SCHEMA_VERSION and adds a migration in serialization.ts.
+ *   1: floors, objects, connections (v0.1.0)
+ *   2: image library (`assets`) and optional `image` on objects
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'] as const;
+export const IMAGE_FITS = ['stretch', 'contain', 'cover'] as const;
 
 const Id = z.string().min(1);
 const Finite = z.number();
@@ -29,6 +33,44 @@ export const FloorSchema = z.object({
 });
 
 /**
+ * An image in the project's library (top-down artwork for pixel view).
+ * The image bytes live outside the document, under `blobId` (IndexedDB in the browser,
+ * embedded in exported JSON files). Replacing the picture assigns a new `blobId`, so undo
+ * can bring the previous picture back.
+ */
+export const PixelAssetSchema = z.object({
+  id: Id,
+  name: z.string(),
+  blobId: Id,
+  mimeType: z.enum(IMAGE_MIME_TYPES),
+  /** Natural size in pixels. */
+  width: Positive,
+  height: Positive,
+  /** Nearest-neighbour scaling: crisp pixel art instead of smoothed edges. */
+  pixelated: z.boolean(),
+});
+
+/**
+ * The picture drawn in an object's box in pixel / combined view. Everything is relative to
+ * the object, so moving, resizing or rotating the object carries the picture with it and
+ * switching the view mode never changes positions or sizes.
+ */
+export const ObjectImageSchema = z.object({
+  assetId: Id,
+  /** How the picture fills the object's box before `scale` is applied. */
+  fit: z.enum(IMAGE_FITS),
+  /** Shift from the box center, in map units, in the object's own (rotated) frame. */
+  offsetX: Finite,
+  offsetY: Finite,
+  scale: Positive,
+  /** Extra rotation of the picture inside the box, degrees clockwise. */
+  rotation: Finite,
+  opacity: z.number().min(0).max(1),
+  /** Cut the picture off at the object's box. */
+  clip: z.boolean(),
+});
+
+/**
  * A placed object. Position is the **center** in logical map units (fractions allowed),
  * size is in map units, rotation is in degrees, clockwise (y axis points down).
  */
@@ -43,6 +85,8 @@ export const MapObjectSchema = z.object({
   height: Positive,
   rotation: Finite,
   fill: HexColor,
+  /** Optional picture for pixel view. */
+  image: ObjectImageSchema.optional(),
   /** Free-form, engine-specific data. LevelCraft never interprets it. */
   properties: z.record(z.string(), z.unknown()),
 });
@@ -82,6 +126,7 @@ export const ProjectSchema = z
     floors: z.array(FloorSchema).min(1),
     objects: z.array(MapObjectSchema),
     connections: z.array(ConnectionSchema),
+    assets: z.array(PixelAssetSchema),
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
@@ -124,6 +169,23 @@ export const ProjectSchema = z
       }
     });
 
+    const assetIds = new Set<string>();
+    project.assets.forEach((asset, index) => {
+      if (assetIds.has(asset.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate asset id "${asset.id}"`, path: ['assets', index, 'id'] });
+      }
+      assetIds.add(asset.id);
+    });
+    project.objects.forEach((object, index) => {
+      if (object.image && !assetIds.has(object.image.assetId)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Object image refers to unknown asset "${object.image.assetId}"`,
+          path: ['objects', index, 'image', 'assetId'],
+        });
+      }
+    });
+
     const connectionIds = new Set<string>();
     project.connections.forEach((connection, index) => {
       if (connectionIds.has(connection.id)) {
@@ -145,6 +207,10 @@ export type FloorKind = Floor['kind'];
 export type ConnectionStop = z.infer<typeof ConnectionStopSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type MapObject = z.infer<typeof MapObjectSchema>;
+export type PixelAsset = z.infer<typeof PixelAssetSchema>;
+export type ImageMimeType = PixelAsset['mimeType'];
+export type ObjectImage = z.infer<typeof ObjectImageSchema>;
+export type ImageFit = ObjectImage['fit'];
 export type MapObjectKind = MapObject['kind'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;
 export type Project = z.infer<typeof ProjectSchema>;

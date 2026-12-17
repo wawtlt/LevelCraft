@@ -1,5 +1,15 @@
 import { create } from 'zustand';
 import type { CenterRect } from '@/core/geometry/types';
+import {
+  addAsset,
+  assignImage,
+  defaultObjectImage,
+  removeAsset,
+  replaceAssetImage,
+  setObjectImage,
+  updateAsset,
+  type AssetPatch,
+} from '@/core/model/assets';
 import { addConnection, addConnectionStop, removeConnection } from '@/core/model/connections';
 import {
   removeItems,
@@ -21,7 +31,7 @@ import {
   type FloorPosition,
 } from '@/core/model/floors';
 import { addObject, createId, createProject, DEFAULT_OBJECT_FILL } from '@/core/model/project';
-import type { Connection, ConnectionStop, Floor, MapObject, Project } from '@/core/model/schema';
+import type { Connection, ConnectionStop, Floor, MapObject, ObjectImage, PixelAsset, Project } from '@/core/model/schema';
 import { record, redo, undo, type History } from '@/features/history/history';
 
 interface ProjectState {
@@ -70,6 +80,17 @@ interface ProjectState {
 
   translateItems: (items: ItemRefs, dx: number, dy: number) => void;
   removeItems: (items: ItemRefs) => void;
+
+  addAsset: (asset: PixelAsset) => void;
+  updateAsset: (assetId: string, patch: AssetPatch) => void;
+  replaceAssetImage: (assetId: string, image: Pick<PixelAsset, 'blobId' | 'mimeType' | 'width' | 'height'>) => void;
+  /** Removes an asset; objects that showed it keep everything but the picture. */
+  removeAsset: (assetId: string) => void;
+  /** Sets, patches or (null) removes an object's picture. */
+  setObjectImage: (objectId: string, image: Partial<ObjectImage> | null) => void;
+  assignImage: (objectIds: readonly string[], assetId: string) => void;
+  /** Places a new object showing the asset on the active floor. */
+  addImageObject: (rect: CenterRect, asset: PixelAsset) => MapObject;
 }
 
 type DocumentState = Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'>;
@@ -187,5 +208,35 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
 
     translateItems: (items, dx, dy) => commit(translateItems(get().project, items, dx, dy)),
     removeItems: (items) => commit(removeItems(get().project, items)),
+
+    addAsset: (asset) => commit(addAsset(get().project, asset)),
+    updateAsset: (assetId, patch) => commit(updateAsset(get().project, assetId, patch)),
+    replaceAssetImage: (assetId, image) => commit(replaceAssetImage(get().project, assetId, image)),
+    removeAsset: (assetId) => commit(removeAsset(get().project, assetId)),
+    setObjectImage: (objectId, image) => {
+      const next = setObjectImage(get().project, objectId, image);
+      if (next !== get().project) commit(next);
+    },
+    assignImage: (objectIds, assetId) => {
+      if (objectIds.length > 0) commit(assignImage(get().project, objectIds, assetId));
+    },
+    addImageObject: (rect, asset) => {
+      const object: MapObject = {
+        id: createId(),
+        floorId: get().activeFloorId,
+        kind: 'rect',
+        name: asset.name,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        rotation: 0,
+        fill: DEFAULT_OBJECT_FILL,
+        image: defaultObjectImage(asset.id),
+        properties: {},
+      };
+      commit(addObject(get().project, object));
+      return object;
+    },
   };
 });

@@ -18,6 +18,7 @@ export function createProject(options: { name: string; newId?: IdGenerator }): P
     floors: [{ id: newId(), name: '1F', level: 0, kind: 'floor' }],
     objects: [],
     connections: [],
+    assets: [],
   };
 }
 

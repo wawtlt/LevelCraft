@@ -1,11 +1,19 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DialogButton, Modal } from '@/components/ui/Modal';
 import { floorsTopDown } from '@/core/model/floors';
-import { serializeProject } from '@/core/model/serialization';
+import { serializeProjectFile } from '@/core/model/serialization';
+import { blobDataUrls } from '@/features/assets/imageStore';
 import { downloadBlob, downloadText, svgToPng } from '@/lib/download';
 import { useProjectStore } from '@/stores/projectStore';
-import { exportFileName, exportPixelSize, projectExportBounds, renderFloorSvg } from './svg';
+import { useUiStore, VIEW_MODES, type ViewMode } from '@/stores/uiStore';
+import { exportFileName, exportPixelSize, floorImageBlobIds, projectExportBounds, renderFloorSvg } from './svg';
+
+const VIEW_LABEL = {
+  shapes: 'exportDialog.viewShapes',
+  pixel: 'exportDialog.viewPixel',
+  combined: 'exportDialog.viewCombined',
+} as const satisfies Record<ViewMode, string>;
 
 type Format = 'png' | 'svg' | 'json';
 type FloorScope = 'current' | 'all';
@@ -40,6 +48,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [scope, setScope] = useState<FloorScope>('current');
   const [scale, setScale] = useState<(typeof SCALES)[number]>(2);
   const [grid, setGrid] = useState(true);
+  // Starts with the canvas's view mode each time the dialog opens.
+  const [view, setView] = useState<ViewMode>(() => useUiStore.getState().viewMode);
+  useEffect(() => {
+    if (open) setView(useUiStore.getState().viewMode);
+  }, [open]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -53,13 +66,15 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     setFailed(false);
     try {
       if (format === 'json') {
-        downloadText(serializeProject(project), `${exportFileName(project.name, null, untitled)}.json`, 'application/json');
+        const images = await blobDataUrls(project.assets.map((a) => a.blobId));
+        downloadText(serializeProjectFile(project, images), `${exportFileName(project.name, null, untitled)}.json`, 'application/json');
       } else {
         const floors = scope === 'all' ? floorsTopDown(project.floors) : project.floors.filter((f) => f.id === activeFloorId);
         for (const [i, floor] of floors.entries()) {
           if (i > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
           const title = `${project.name || untitled} — ${floor.name}`;
-          const svg = renderFloorSvg(project, { floorId: floor.id, bounds, grid, title });
+          const images = view === 'shapes' ? {} : await blobDataUrls(floorImageBlobIds(project, floor.id));
+          const svg = renderFloorSvg(project, { floorId: floor.id, bounds, grid, title, view, images });
           const base = exportFileName(project.name, floor.name, untitled);
           if (format === 'svg') downloadText(svg, `${base}.svg`, 'image/svg+xml');
           else downloadBlob(await svgToPng(svg, size.width, size.height, scale), `${base}.png`);
@@ -113,6 +128,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               {t('exportDialog.allFloors', { n: project.floors.length })}
             </Choice>
           </Group>
+          {project.assets.length > 0 && (
+            <Group label={t('exportDialog.view')}>
+              <div className="flex gap-3">
+                {VIEW_MODES.map((mode) => (
+                  <Choice key={mode} name="view" checked={view === mode} onChange={() => setView(mode)}>
+                    {t(VIEW_LABEL[mode])}
+                  </Choice>
+                ))}
+              </div>
+            </Group>
+          )}
           {format === 'png' && (
             <Group label={t('exportDialog.scale')}>
               <div className="flex gap-3">

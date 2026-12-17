@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { addConnection } from '@/core/model/connections';
 import { addFloor } from '@/core/model/floors';
+import { addAsset, setObjectImage } from '@/core/model/assets';
 import { addObject, createProject } from '@/core/model/project';
 import type { Project } from '@/core/model/schema';
-import { escapeXml, exportFileName, exportPixelSize, num, projectExportBounds, renderFloorSvg } from './svg';
+import { escapeXml, exportFileName, exportPixelSize, floorImageBlobIds, num, projectExportBounds, renderFloorSvg } from './svg';
 
 function sample(): { project: Project; g: string; f2: string } {
   let n = 0;
@@ -96,5 +97,84 @@ describe('helpers', () => {
     expect(exportFileName('My: Tower', 'B1F', 'Untitled')).toBe('My_ Tower-B1F');
     expect(exportFileName('  ', '1F', 'Untitled')).toBe('Untitled-1F');
     expect(exportFileName('Tower', null, 'Untitled')).toBe('Tower');
+  });
+});
+
+/** Two objects on the ground floor. */
+function sampleProject(): Project {
+  const { project, g } = sample();
+  return addObject(project, {
+    id: 'room',
+    floorId: g,
+    kind: 'rect',
+    name: 'Room',
+    x: -2,
+    y: 0,
+    width: 2,
+    height: 2,
+    rotation: 0,
+    fill: '#00ff00',
+    properties: {},
+  });
+}
+
+describe('pictures in SVG export', () => {
+  const pixel = 'data:image/png;base64,iVBORw0KGgo=';
+  const pictured = () => {
+    let project = addAsset(sampleProject(), {
+      id: 'tree',
+      name: 'Tree',
+      blobId: 'blob-1',
+      mimeType: 'image/png',
+      width: 16,
+      height: 16,
+      pixelated: true,
+    });
+    const [first, second] = project.objects.filter((o) => o.floorId === project.objects[0]!.floorId);
+    project = setObjectImage(project, first!.id, { assetId: 'tree', rotation: 90, opacity: 0.5 });
+    return setObjectImage(project, second!.id, { assetId: 'tree', clip: false });
+  };
+  const render = (view: 'shapes' | 'pixel' | 'combined', images: Record<string, string> = { 'blob-1': pixel }) => {
+    const project = pictured();
+    return renderFloorSvg(project, {
+      floorId: project.objects[0]!.floorId,
+      bounds: projectExportBounds(project),
+      grid: false,
+      title: '',
+      view,
+      images,
+    });
+  };
+
+  it('embeds each picture once and places it per object', () => {
+    const svg = render('combined');
+    expect(svg.match(/<symbol /g)).toHaveLength(1);
+    expect(svg.match(/data:image\/png/g)).toHaveLength(1);
+    expect(svg.match(/<use href="#lc-image-1"/g)).toHaveLength(2);
+    expect(svg).toContain('image-rendering:pixelated');
+    expect(svg).toContain('rotate(90)');
+    expect(svg).toContain('opacity="0.5"');
+    // Only the clipped picture gets a clip path.
+    expect(svg.match(/<clipPath /g)).toHaveLength(1);
+    // Combined: outlines without fill on pictured objects.
+    expect(svg).toContain('fill="none"');
+  });
+
+  it('pixel view drops the shapes of pictured objects; shapes view ignores pictures', () => {
+    expect(render('pixel')).not.toMatch(/<rect [^>]*stroke-width/);
+    const shapes = render('shapes');
+    expect(shapes).not.toContain('<use');
+    expect(shapes).not.toContain('<defs>');
+  });
+
+  it('falls back to shapes when the picture data is missing', () => {
+    const svg = render('pixel', {});
+    expect(svg).not.toContain('<use');
+    expect(svg.match(/fill-opacity/g)).toHaveLength(2);
+  });
+
+  it('lists the blobs a floor needs', () => {
+    const project = pictured();
+    expect(floorImageBlobIds(project, project.objects[0]!.floorId)).toEqual(['blob-1']);
   });
 });

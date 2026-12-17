@@ -135,6 +135,33 @@ export function ColorField({ label, value, onCommit }: { label: string; value: s
   );
 }
 
+export function SelectField<T extends string>({
+  label,
+  testId,
+  value,
+  options,
+  onChange,
+}: FieldProps & { value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void }) {
+  return (
+    <select
+      aria-label={label}
+      data-testid={testId}
+      value={value}
+      onChange={(e) => {
+        const option = options.find((o) => o.value === e.target.value);
+        if (option) onChange(option.value);
+      }}
+      className={`${INPUT} px-1.5`}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** Label + content row inside the properties panel. */
 export function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   return (

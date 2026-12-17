@@ -33,13 +33,13 @@ the DOM, so it can be reused by CLI tools or engine-specific exporters later.
 ## Project document (`core/model/schema.ts`)
 
 Validated with Zod; `parseProject()` is the entry point for any untrusted data.
-`schemaVersion` 1 is **unstable** until the first public release (it may still change
-without a migration); afterwards every breaking change bumps the version and adds a
-migration.
+Every breaking change bumps `schemaVersion` and adds a migration
+(`core/model/serialization.ts`, with tests). Versions: 1 = v0.1.0; 2 = image library
+(`assets`, optional `objects[].image`; v1 files get `assets: []`).
 
 ```ts
 {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: string,
   name: string,                       // "" = untitled (UI shows a localized label)
   grid: { size: number },             // map units per cell
@@ -55,7 +55,23 @@ migration.
     width; height;                    // map units, > 0
     rotation;                         // degrees, clockwise
     fill;                             // #RRGGBB[AA]
+    image?: {                         // picture for pixel / combined view (Phase 7)
+      assetId;                        // → assets[].id
+      fit: 'stretch' | 'contain' | 'cover';
+      offsetX; offsetY;               // map units, in the object's rotated frame
+      scale;                          // > 0, around the box center
+      rotation;                       // degrees, on top of the object's rotation
+      opacity;                        // 0..1
+      clip: boolean;                  // cut off at the object's box
+    },
     properties: Record<string, unknown>; // engine-specific data, never interpreted
+  }>,
+  assets: Array<{                     // picture library (Phase 7)
+    id; name;
+    blobId;                           // image bytes: IndexedDB / embedded in files
+    mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml';
+    width; height;                    // natural size in px
+    pixelated: boolean;               // nearest-neighbour scaling (pixel art)
   }>,
   connections: Array<{
     id; name;
@@ -69,7 +85,8 @@ migration.
 
 Cross-reference rules checked by the schema: unique floor ids and levels, at most one
 roof on the top level, unique object ids, every object's `floorId` exists, unique
-connection ids, and every connection satisfies its kind's rules (below).
+connection ids, every connection satisfies its kind's rules (below), unique asset ids and
+every object picture refers to an existing asset.
 
 ## Floors (Phase 2, `core/model/floors.ts`)
 
@@ -155,6 +172,32 @@ connection ids, and every connection satisfies its kind's rules (below).
   expanded to grid cells), so images of different floors overlay exactly.
   "All floors" downloads one file per floor (no zip dependency).
 
+## Pixel images (Phase 7)
+
+- **View modes** (`uiStore.viewMode`, remembered in localStorage): *shapes* (outlines and
+  fills), *pixel* (pictures; objects without one keep their shape so nothing disappears),
+  *combined* (pictures with outlines). Only the drawing changes — positions and sizes are
+  the same document values in every mode. Export uses the same rules (`renderFloorSvg`
+  `view` option).
+- **Pictures belong to objects**: `object.image` is relative to the object (fit, offset,
+  scale, rotation), so moving / resizing / rotating / duplicating the object carries its
+  picture, and the picture math (`core/geometry/imageFit.ts`) is shared by canvas and export.
+- **Image bytes are not in the document.** `PixelAsset.blobId` points to a row of the
+  IndexedDB table `blobs` (Dexie v2, owned by one project). Saving and undo snapshots stay
+  small; replacing a picture writes a new blob, so undo brings the old one back. Unused
+  blobs are deleted when the project is opened again (history is empty then), when the
+  project is deleted, and at start-up for projects that were never saved.
+- **Files carry the images**: JSON export embeds used pictures as base64 data URLs under
+  `images` (keyed by blob id); import validates them (PNG / JPEG / WebP / SVG only) and
+  stores them under fresh blob ids. Files without image data still open (the library marks
+  the picture as missing and offers *Replace*). SVG export stores each picture once
+  (`<symbol>`) and places it per object (`<use>`).
+- **Memory**: images are read and decoded only when shown, and decoded images the
+  document no longer uses are released. Limits: 10 MB per file, 4096 px per side.
+  SVG pictures are only drawn through `<img>` / canvas (never inlined), so their scripts
+  do not run.
+- **Pixel art** stays crisp when zoomed (`pixelated`, on by default for images ≤ 256 px).
+
 ## Interaction
 
 | Input | Action |
@@ -198,6 +241,10 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   the current floor or all floors.
 - Phase 6: store-level unit tests (history, selection, connection tool), bundle
   splitting, MIT license, CI workflow, changelog, contributing guide, README.
+- Phase 7: image library (import, drop, rename, replace, delete, pixel-art toggle,
+  assign to selection, place on the map), per-object picture (fit, offset, scale,
+  rotation, opacity, clip), shapes / pixel / combined view, pictures in SVG / PNG export
+  and embedded in JSON files, schema v2 with migration.
 - Not yet: copy / paste / duplicate of objects, editing several objects' properties at
   once, moving objects to another floor; syncing the same project open in two tabs (the
   last save wins).
@@ -221,6 +268,25 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
 - Hosting: `.github/workflows/pages.yml` deploys `dist/` to GitHub Pages
   (<https://wawtlt.github.io/LevelCraft/>) on every push to master. `base: './'` in
   `vite.config.ts` keeps asset URLs relative, so the same build works under any path.
+
+## Roadmap after 0.1.0
+
+Added on top of the finished Phases 0–6 (nothing earlier is redone):
+
+7. Pixel images: image library, pictures on objects, shapes / pixel / combined view —
+   **done (unreleased)**.
+8. Notes and links: notes as their own document data (title, body, color, category,
+   collapsed, size), link lines between objects and notes (relation, trigger,
+   dependency, route, custom; description, color, style, arrow), focus on click, undo.
+   Kept apart from the existing inter-floor `connections`. Schema v3.
+9. More languages: zh-CN, zh-TW, ko, es, fr, de, pt, ru in addition to en / ja; settings
+   dialog, remembered choice, fallback to English, key-completeness test for every locale,
+   locale-aware number / date formatting. Translations need native-speaker review.
+10. Local-network co-editing: a Node.js session server started by the host
+    (`npm run collab`), share key (crypto-random, expiry, re-issue, never logged), roles
+    host / editor / viewer, live sync of document changes, cursors, selection, temporary
+    edit locks. Transport kept behind an interface. No cloud, no accounts; the static
+    GitHub Pages build keeps working without it.
 
 ## Open questions
 

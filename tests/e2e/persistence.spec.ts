@@ -100,7 +100,7 @@ test('JSON export can be imported again as a separate project', async ({ page })
   await expect.poll(() => download?.suggestedFilename()).toBe('Plan A.json');
   const text = await readFile(await download!.path(), 'utf8');
   const data = JSON.parse(text) as { schemaVersion: number; name: string; floors: unknown[]; objects: unknown[] };
-  expect(data).toMatchObject({ schemaVersion: 1, name: 'Plan A' });
+  expect(data).toMatchObject({ schemaVersion: 2, name: 'Plan A' });
   expect(data.floors).toHaveLength(2);
   expect(data.objects).toHaveLength(1);
 
