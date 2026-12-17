@@ -44,6 +44,11 @@ interface ProjectState {
   endLive: () => void;
   cancelLive: () => void;
 
+  /** Replaces the whole document (open / import / new). Clears undo history. */
+  loadProject: (project: Project) => void;
+  newProject: () => void;
+  renameProject: (name: string) => void;
+
   setActiveFloor: (floorId: string) => void;
   /** Adds a floor and makes it active. */
   addFloor: (position: FloorPosition) => Floor;
@@ -67,10 +72,17 @@ interface ProjectState {
   removeItems: (items: ItemRefs) => void;
 }
 
-function initialState(): Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'> {
+type DocumentState = Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'>;
+
+/** Fresh state for a document: ground floor active, empty history. */
+function documentState(project: Project): DocumentState {
+  const ground = project.floors.find((f) => f.level === 0) ?? project.floors[0]!;
+  return { project, activeFloorId: ground.id, past: [], future: [], liveBase: null };
+}
+
+function initialState(): DocumentState {
   // Project name is left empty (the UI shows a localized "Untitled").
-  const project = createProject({ name: '' });
-  return { project, activeFloorId: project.floors[0]!.id, past: [], future: [], liveBase: null };
+  return documentState(createProject({ name: '' }));
 }
 
 /** Keeps the active floor valid after undo / redo removed it. */
@@ -115,6 +127,13 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         return { past: h.past, future: h.future, liveBase: null };
       }),
     cancelLive: () => set((s) => (s.liveBase ? { project: s.liveBase, liveBase: null } : {})),
+
+    loadProject: (project) => set(documentState(project)),
+    newProject: () => set(initialState()),
+    renameProject: (name) => {
+      const trimmed = name.trim();
+      if (trimmed !== get().project.name) commit({ ...get().project, name: trimmed });
+    },
 
     setActiveFloor: (floorId) => {
       if (get().project.floors.some((f) => f.id === floorId)) set({ activeFloorId: floorId });

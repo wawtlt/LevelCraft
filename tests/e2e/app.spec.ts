@@ -51,8 +51,9 @@ test('keyboard shortcuts switch tools', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Select (V)' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('unimplemented actions are disabled', async ({ page }) => {
+test('undo and redo are disabled until there is something to undo', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Undo (Ctrl+Z)' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Redo (Ctrl+Shift+Z)' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save (Ctrl+S)' })).toBeEnabled();
 });

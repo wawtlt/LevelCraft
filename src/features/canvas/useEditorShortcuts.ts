@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { isEmptyItems } from '@/core/model/edit';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
+import { saveNow } from '@/features/persistence/persistenceStore';
 import { allItemsOnFloor } from '@/features/selection/hitTest';
 import { useSelectionStore } from '@/features/selection/selectionStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -71,7 +72,7 @@ function handleSelectionKey(e: KeyboardEvent): boolean {
 
 /**
  * Global editor shortcuts: V / H / R / C switch tools, holding Space pans the canvas,
- * Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo, Ctrl+A selects everything on the floor,
+ * Ctrl+S saves, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo, Ctrl+A selects everything on the floor,
  * Delete removes the selection, arrows nudge it, Escape clears it.
  */
 export function useEditorShortcuts(): void {
@@ -79,6 +80,15 @@ export function useEditorShortcuts(): void {
     const { setActiveTool, setSpacePan } = useUiStore.getState();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+S saves from anywhere (also inside fields) instead of the browser's "save page".
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!e.repeat) {
+          if (e.target instanceof HTMLInputElement) e.target.blur(); // commit the field being edited
+          void saveNow();
+        }
+        return;
+      }
       if (isTextInput(e.target) || e.isComposing) return;
       if (e.ctrlKey || e.metaKey) {
         if (!e.altKey && handleCommandKey(e)) e.preventDefault();

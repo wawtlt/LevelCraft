@@ -1,0 +1,173 @@
+import { clean, rectBounds, type Bounds } from '@/core/geometry/transform';
+import { stopsOnFloor } from '@/core/model/connections';
+import { objectsOnFloor } from '@/core/model/project';
+import type { Project } from '@/core/model/schema';
+import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
+import { stopLabel } from '@/features/connections/labels';
+import { canvasTheme } from '@/styles/theme';
+
+/**
+ * Floor plans as standalone SVG documents (pure string building, no DOM).
+ * The SVG uses map units as its user coordinate system, so the file stays engine-friendly:
+ * an object at (x, y) in the project is at (x, y) in the SVG. Each object carries data-*
+ * attributes (id, name, position, size, rotation) for scripts that read the plan.
+ */
+
+export const EXPORT_PIXELS_PER_UNIT = 32;
+/** Empty space around the content, in map units. */
+export const EXPORT_PADDING = 2;
+/** Marker radius in map units (the canvas uses a fixed screen size; files use world size). */
+const MARKER_RADIUS = 0.35;
+const FONT = 'Inter, Segoe UI, Noto Sans JP, sans-serif';
+const DEFAULT_BOUNDS: Bounds = { minX: 0, minY: 0, maxX: 20, maxY: 12 };
+
+export interface SvgExportOptions {
+  floorId: string;
+  /** World region to draw (use projectExportBounds so every floor shares the same frame). */
+  bounds: Bounds;
+  grid: boolean;
+  /** Title drawn in the top-left corner; omitted when empty. */
+  title: string;
+  pixelsPerUnit?: number;
+}
+
+/** Formats numbers compactly for SVG attributes. */
+export function num(value: number): string {
+  const rounded = Math.round(value * 10000) / 10000;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+export function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * One frame for all floors: the bounds of everything in the project plus padding, expanded
+ * outwards to whole grid cells. Exporting every floor with it gives images that overlay exactly.
+ */
+export function projectExportBounds(project: Project, padding = EXPORT_PADDING): Bounds {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const object of project.objects) {
+    const b = rectBounds(object);
+    xs.push(b.minX, b.maxX);
+    ys.push(b.minY, b.maxY);
+  }
+  for (const connection of project.connections) {
+    for (const stop of connection.stops) {
+      xs.push(stop.x);
+      ys.push(stop.y);
+    }
+  }
+  if (xs.length === 0) return DEFAULT_BOUNDS;
+  const g = project.grid.size;
+  // clean(): rotated bounds carry float noise (1.9999999…) that would add a whole cell.
+  const cells = (value: number) => clean(value / g);
+  return {
+    minX: Math.floor(cells(Math.min(...xs) - padding)) * g,
+    minY: Math.floor(cells(Math.min(...ys) - padding)) * g,
+    maxX: Math.ceil(cells(Math.max(...xs) + padding)) * g,
+    maxY: Math.ceil(cells(Math.max(...ys) + padding)) * g,
+  };
+}
+
+export function exportPixelSize(bounds: Bounds, pixelsPerUnit = EXPORT_PIXELS_PER_UNIT) {
+  return {
+    width: Math.max(1, Math.round((bounds.maxX - bounds.minX) * pixelsPerUnit)),
+    height: Math.max(1, Math.round((bounds.maxY - bounds.minY) * pixelsPerUnit)),
+  };
+}
+
+function gridLines(project: Project, b: Bounds, px: number): string {
+  const g = project.grid.size;
+  const lines: string[] = [];
+  const line = (x1: number, y1: number, x2: number, y2: number, i: number, origin: boolean) => {
+    const color = origin ? canvasTheme.gridOrigin : i % 5 === 0 ? canvasTheme.gridMajor : canvasTheme.gridMinor;
+    lines.push(`<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" stroke="${color}" stroke-width="${num(1 / px)}"/>`);
+  };
+  for (let i = Math.ceil(b.minX / g); i * g <= b.maxX + 1e-9; i++) line(i * g, b.minY, i * g, b.maxY, i, i === 0);
+  for (let i = Math.ceil(b.minY / g); i * g <= b.maxY + 1e-9; i++) line(b.minX, i * g, b.maxX, i * g, i, i === 0);
+  return `<g id="grid">${lines.join('')}</g>`;
+}
+
+/** Renders one floor as an SVG document string. */
+export function renderFloorSvg(project: Project, options: SvgExportOptions): string {
+  const px = options.pixelsPerUnit ?? EXPORT_PIXELS_PER_UNIT;
+  const b = options.bounds;
+  const { width, height } = exportPixelSize(b, px);
+  const floor = project.floors.find((f) => f.id === options.floorId);
+  if (!floor) throw new Error(`Unknown floor "${options.floorId}"`);
+  const floorNames = new Map(project.floors.map((f) => [f.id, f.name]));
+  const stroke = num(1.5 / px);
+
+  const objects = objectsOnFloor(project, floor.id).map((o) => {
+    const attrs = [
+      `data-id="${escapeXml(o.id)}"`,
+      `data-name="${escapeXml(o.name)}"`,
+      `data-x="${num(o.x)}"`,
+      `data-y="${num(o.y)}"`,
+      `data-width="${num(o.width)}"`,
+      `data-height="${num(o.height)}"`,
+      `data-rotation="${num(o.rotation)}"`,
+    ].join(' ');
+    return (
+      `<g ${attrs} transform="translate(${num(o.x)} ${num(o.y)}) rotate(${num(o.rotation)})">` +
+      `<title>${escapeXml(o.name)}</title>` +
+      `<rect x="${num(-o.width / 2)}" y="${num(-o.height / 2)}" width="${num(o.width)}" height="${num(o.height)}" ` +
+      `fill="${o.fill}" fill-opacity="${canvasTheme.objectFillAlpha}" stroke="${o.fill}" stroke-width="${stroke}"/></g>`
+    );
+  });
+
+  const links = project.connections
+    .filter((c) => c.stops.length === 2 && c.stops.every((s) => s.floorId === floor.id))
+    .map((c) => {
+      const [a, z] = [c.stops[0]!, c.stops[1]!];
+      return `<line x1="${num(a.x)}" y1="${num(a.y)}" x2="${num(z.x)}" y2="${num(z.y)}" stroke="${CONNECTION_STYLE[c.kind].color}" stroke-width="${stroke}" stroke-dasharray="${num(0.2)} ${num(0.16)}" opacity="0.7"/>`;
+    });
+
+  const r = MARKER_RADIUS;
+  const markers = stopsOnFloor(project.connections, floor.id).map(({ connection, stop, index }) => {
+    const style = CONNECTION_STYLE[connection.kind];
+    return (
+      `<g data-connection-id="${escapeXml(connection.id)}" data-kind="${connection.kind}" data-name="${escapeXml(connection.name)}" ` +
+      `transform="translate(${num(stop.x)} ${num(stop.y)})">` +
+      `<title>${escapeXml(connection.name)}</title>` +
+      `<circle r="${r}" fill="${style.color}" stroke="${canvasTheme.background}" stroke-width="${stroke}"/>` +
+      `<text font-size="${num(r * 1.2)}" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="${canvasTheme.background}">${style.glyph}</text>` +
+      `<text x="${num(r + 0.15)}" font-size="${num(r * 1.15)}" dominant-baseline="central" fill="${style.color}">${escapeXml(stopLabel(connection, index, floorNames))}</text>` +
+      `</g>`
+    );
+  });
+
+  const title = options.title
+    ? `<text x="${num(b.minX + 0.4)}" y="${num(b.minY + 0.4)}" font-size="0.55" dominant-baseline="hanging" fill="#e4e7ec">${escapeXml(options.title)}</text>`
+    : '';
+
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" ` +
+      `viewBox="${num(b.minX)} ${num(b.minY)} ${num(b.maxX - b.minX)} ${num(b.maxY - b.minY)}" ` +
+      `font-family="${FONT}" data-floor-id="${escapeXml(floor.id)}" data-floor-name="${escapeXml(floor.name)}" data-level="${floor.level}">`,
+    `<rect x="${num(b.minX)}" y="${num(b.minY)}" width="${num(b.maxX - b.minX)}" height="${num(b.maxY - b.minY)}" fill="${canvasTheme.background}"/>`,
+    options.grid ? gridLines(project, b, px) : '',
+    `<g id="objects">${objects.join('')}</g>`,
+    `<g id="connections">${links.join('')}${markers.join('')}</g>`,
+    title,
+    `</svg>`,
+    '',
+  ]
+    .filter((part) => part !== '')
+    .join('\n');
+}
+
+/** File name without extension: "Tower-B1F", unsafe characters replaced. */
+export function exportFileName(projectName: string, floorName: string | null, fallbackProjectName: string): string {
+  const safe = (s: string) => s.trim().replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\s+/g, ' ');
+  const base = safe(projectName) || safe(fallbackProjectName) || 'levelcraft';
+  return floorName === null ? base : `${base}-${safe(floorName) || 'floor'}`;
+}

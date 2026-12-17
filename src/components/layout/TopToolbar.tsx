@@ -1,13 +1,18 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_ZOOM, MIN_ZOOM, zoomOf } from '@/core/geometry/viewport';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { useViewportStore } from '@/features/canvas/viewportStore';
+import { ExportDialog } from '@/features/export/ExportDialog';
+import { ProjectsDialog } from '@/features/persistence/ProjectsDialog';
+import { createNewProject, saveNow } from '@/features/persistence/persistenceStore';
 import { setLanguage } from '@/i18n';
 import { isLanguage, LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '@/i18n/language';
 import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore, type ToolId } from '@/stores/uiStore';
 import type { IconName } from '@/components/ui/Icon';
+import { ProjectTitle } from './ProjectTitle';
 
 const TOOLS: ReadonlyArray<{
   id: ToolId;
@@ -39,6 +44,7 @@ export function TopToolbar() {
   const redo = useProjectStore((s) => s.redo);
   const canUndo = useProjectStore((s) => s.past.length > 0);
   const canRedo = useProjectStore((s) => s.future.length > 0);
+  const [dialog, setDialog] = useState<'projects' | 'export' | null>(null);
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line bg-panel px-2">
@@ -50,10 +56,12 @@ export function TopToolbar() {
       </div>
 
       <Divider />
-      <IconButton icon="filePlus" label={t('toolbar.newProject')} notImplemented />
-      <IconButton icon="folder" label={t('toolbar.open')} notImplemented />
-      <IconButton icon="save" label={t('toolbar.save')} notImplemented />
-      <IconButton icon="export" label={t('toolbar.export')} notImplemented />
+      <IconButton icon="filePlus" label={t('toolbar.newProject')} onClick={() => void createNewProject()} />
+      <IconButton icon="folder" label={t('toolbar.open')} onClick={() => setDialog('projects')} />
+      <IconButton icon="save" label={t('toolbar.save')} onClick={() => void saveNow()} />
+      <IconButton icon="export" label={t('toolbar.export')} onClick={() => setDialog('export')} />
+      <Divider />
+      <ProjectTitle />
 
       <Divider />
       <IconButton icon="undo" label={t('toolbar.undo')} onClick={undo} disabled={!canUndo} />
@@ -72,7 +80,7 @@ export function TopToolbar() {
         ))}
       </div>
 
-      <div className="flex-1" />
+      <div className="min-w-2 flex-1" />
 
       <IconButton icon="grid" label={t('toolbar.grid')} active={showGrid} onClick={toggleGrid} />
       <IconButton icon="magnet" label={t('toolbar.snap')} active={snapToGrid} onClick={toggleSnap} />
@@ -111,6 +119,9 @@ export function TopToolbar() {
           ))}
         </select>
       </label>
+
+      <ProjectsDialog open={dialog === 'projects'} onClose={() => setDialog(null)} />
+      <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} />
     </header>
   );
 }

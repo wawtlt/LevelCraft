@@ -132,6 +132,29 @@ connection ids, and every connection satisfies its kind's rules (below).
   drags use `beginLive` / `updateLive` / `endLive`, so one drag is one step and Esc restores
   the start. Floor switching and selection are not part of history. At most 200 steps.
 
+## Saving and export (Phase 5)
+
+- **Files** (`core/model/serialization.ts`, pure): load = `JSON.parse` → `migrate` (chain of
+  `MIGRATIONS[n]: vn → vn+1`, empty while the format is at version 1) → Zod validation.
+  Files from a newer app version, non-project JSON and invalid documents are rejected with
+  path-prefixed messages; nothing is half-loaded. Export writes the document as-is
+  (`schemaVersion` included, 2-space JSON).
+- **Browser storage** (`features/persistence`, Dexie / IndexedDB, database `levelcraft`,
+  table `projects`): one row per project with a summary (name, updatedAt, counts) for the
+  list. Rows are re-validated (and migrated) on every load. The last opened project id is in
+  `localStorage` and is restored before the first render.
+- **Autosave**: 400 ms after the last change (never mid-drag), plus Ctrl+S / the Save button
+  immediately, plus a flush when the tab is hidden. An untouched new project is not stored
+  until its first change or an explicit save, so reloading never piles up empty projects.
+  Switching projects (New / Open / Import) saves pending changes first and clears undo history.
+- **Import** creates a new local project (new id), so importing never overwrites a stored one.
+- **SVG / PNG** (`features/export/svg.ts`, pure string building; PNG = the SVG rasterized
+  on a canvas). The SVG user coordinate system *is* the map coordinate system; objects and
+  connection markers carry `data-*` attributes (id, name, x, y, size, rotation, kind).
+  Every floor is exported with the same frame (bounds of the whole project + 2 units,
+  expanded to grid cells), so images of different floors overlay exactly.
+  "All floors" downloads one file per floor (no zip dependency).
+
 ## Interaction
 
 | Input | Action |
@@ -145,6 +168,7 @@ connection ids, and every connection satisfies its kind's rules (below).
 | Delete, Backspace | Delete the selection |
 | Ctrl+A | Select everything on the active floor |
 | Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y | Undo / redo |
+| Ctrl+S | Save now (also inside text fields) |
 | Esc | Cancel the current drag; otherwise clear the selection |
 | Rectangle tool: drag | Draw a rectangle (corners snapped when snap is on) |
 | Rectangle tool: click | Place one grid cell (snap on) or a 1-cell square centered on the pointer (snap off) |
@@ -169,9 +193,12 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   properties panel for objects (name, position, size, rotation, color) and connection
   points (connection name, one-way for warps, point position, remove an elevator floor);
   undo / redo for every document change.
+- Phase 5: autosave in the browser (several projects, open / delete), project name,
+  JSON export / import with validation and migrations, PNG (1× / 2× / 4×) and SVG export of
+  the current floor or all floors.
 - Not yet: copy / paste / duplicate of objects, editing several objects' properties at
-  once, moving objects to another floor; saving (Phase 5 — reloading the page loses the
-  project for now).
+  once, moving objects to another floor; syncing the same project open in two tabs (the
+  last save wins).
 
 ## Provisional decisions (confirm or change)
 
@@ -181,6 +208,9 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   ("Rectangle 1" / "矩形 1", "Lobby copy" / "Lobby のコピー") and stored as user data.
 
 ## Open questions
+
+- The production bundle is one ~500 kB+ chunk (Vite warns). Code splitting (e.g. loading
+  the export dialog lazily) is a Phase 6 candidate.
 
 - License for the open-source release (MIT / Apache-2.0 / ...).
 - Showing the floor below as a faint overlay ("onion skin") to help line floors up.
