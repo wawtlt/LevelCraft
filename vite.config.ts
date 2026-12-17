@@ -5,6 +5,9 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // Relative asset URLs: the build works from any sub-path (GitHub Pages serves it under
+  // /LevelCraft/) and from a plain folder, with no per-host configuration.
+  base: './',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

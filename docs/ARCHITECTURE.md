@@ -218,6 +218,9 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   exceeds 500 kB.
 - CI (`.github/workflows/ci.yml`): `npm run check` and the Playwright suite on Chromium for
   pushes to main and for pull requests.
+- Hosting: `.github/workflows/pages.yml` deploys `dist/` to GitHub Pages
+  (<https://wawtlt.github.io/LevelCraft/>) on every push to master. `base: './'` in
+  `vite.config.ts` keeps asset URLs relative, so the same build works under any path.
 
 ## Open questions
 

@@ -7,6 +7,9 @@ Unreal Engine, Godot or anything else.
 
 > Version **0.1.0** — first public version. See [CHANGELOG.md](CHANGELOG.md).
 
+**Try it in your browser: <https://wawtlt.github.io/LevelCraft/>** — no installation;
+your projects stay in your own browser.
+
 ## Features
 
 - **Canvas**: grid, snapping (hold <kbd>Alt</kbd> for free placement), zoom around the
@@ -33,7 +36,9 @@ npm install
 npm run dev        # then open http://localhost:5173
 ```
 
-To build a static site you can host anywhere: `npm run build` (output in `dist/`).
+To build a static site you can host anywhere: `npm run build` (output in `dist/`; asset
+paths are relative, so any sub-path works). Every push to `master` deploys the build to
+GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Keyboard shortcuts
 
