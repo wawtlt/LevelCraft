@@ -22,6 +22,7 @@ export const en = {
     toolSelect: 'Select (V)',
     toolPan: 'Pan (H)',
     toolRect: 'Rectangle (R)',
+    toolConnect: 'Connection (C)',
     grid: 'Show grid',
     snap: 'Snap to grid',
     zoom: 'Zoom',
@@ -44,7 +45,7 @@ export const en = {
     objectCount: '{{n}} object(s)',
     deleteTitle: 'Delete floor',
     deleteMessage:
-      'Delete "{{name}}"? The {{n}} object(s) on this floor will be deleted too. This cannot be undone.',
+      'Delete "{{name}}"? The {{n}} object(s) on this floor will be deleted too, and {{m}} connection stop(s) will be removed. This cannot be undone.',
     category: {
       roof: 'Roof',
       upper: 'Upper',
@@ -55,6 +56,31 @@ export const en = {
   objects: {
     title: 'Objects',
     empty: 'No objects on this floor. Pick the Rectangle tool (R) and drag on the canvas.',
+  },
+  connections: {
+    title: 'Connections',
+    empty: 'No connections yet. Pick the Connection tool (C) to link floors.',
+    addStop: 'Add a floor to this elevator',
+    delete: 'Delete connection',
+    deleteMessage: 'Delete "{{name}}"? This cannot be undone.',
+  },
+  connectionKinds: {
+    stairs: 'Stairs',
+    elevator: 'Elevator',
+    ladder: 'Ladder',
+    ramp: 'Ramp',
+    drop: 'Drop',
+    warp: 'Warp',
+  },
+  connectTool: {
+    kind: 'Connection type',
+    oneWay: 'One-way',
+    stepStart: 'Click the start point on {{floor}}.',
+    stepFloor: 'Choose the destination floor:',
+    stepEnd: 'Click the end point on {{floor}}.',
+    stepMore: 'Add another floor, or finish:',
+    done: 'Done',
+    noDestination: 'No floor to connect to from here. Add a floor or switch floors first.',
   },
   objectKinds: {
     rect: 'Rectangle',

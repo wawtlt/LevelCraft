@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { objectsOnFloor } from '@/core/model/project';
+import { ConnectionsPanel } from '@/features/connections/ConnectionsPanel';
 import { FloorsPanel } from '@/features/floors/FloorsPanel';
 import { formatNumber } from '@/lib/format';
 import { useProjectStore } from '@/stores/projectStore';
@@ -14,12 +15,12 @@ export function LeftSidebar() {
 
   return (
     <aside
-      aria-label={`${t('floors.title')} / ${t('objects.title')}`}
+      aria-label={`${t('floors.title')} / ${t('objects.title')} / ${t('connections.title')}`}
       className="flex w-64 shrink-0 flex-col border-r border-line bg-panel"
     >
-      <FloorsPanel className="h-[45%] border-b border-line" />
+      <FloorsPanel className="h-[40%] border-b border-line" />
 
-      <PanelSection title={t('objects.title')} icon="objects" className="flex-1">
+      <PanelSection title={t('objects.title')} icon="objects" className="min-h-0 flex-1 border-b border-line">
         {objects.length === 0 ? (
           <EmptyState>{t('objects.empty')}</EmptyState>
         ) : (
@@ -36,6 +37,8 @@ export function LeftSidebar() {
           </ul>
         )}
       </PanelSection>
+
+      <ConnectionsPanel className="min-h-0 flex-1" />
     </aside>
   );
 }

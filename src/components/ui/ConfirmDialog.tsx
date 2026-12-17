@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -23,6 +23,7 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -34,7 +35,7 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="confirm-dialog-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
         onCancel();
@@ -43,7 +44,7 @@ export function ConfirmDialog({
     >
       {open && (
         <div className="p-4">
-          <h2 id="confirm-dialog-title" className="text-sm font-semibold">
+          <h2 id={titleId} className="text-sm font-semibold">
             {title}
           </h2>
           <p className="mt-2 text-xs leading-relaxed text-fg-muted">{message}</p>

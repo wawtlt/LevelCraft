@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ToolId = 'select' | 'pan' | 'rect';
+export type ToolId = 'select' | 'pan' | 'rect' | 'connect';
 
 interface UiState {
   activeTool: ToolId;

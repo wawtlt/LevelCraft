@@ -4,8 +4,9 @@ An open-source, engine-agnostic **2D multi-floor game map editor**. Design basem
 ground floors and rooftops of a building as one project, with grid-snapped or free
 placement, and export the result for Roblox, Unity, Unreal Engine, Godot or anything else.
 
-> Status: **Phase 2** — canvas (grid, snapping, free placement, zoom/pan, rectangles) and
-> multi-floor management. Connections, editing, undo and saving are not implemented yet.
+> Status: **Phase 3** — canvas (grid, snapping, free placement, zoom/pan, rectangles),
+> multi-floor management and inter-floor connections. Editing, undo and saving are not
+> implemented yet.
 
 ## Getting started
 
@@ -33,8 +34,8 @@ npm run check       # typecheck + unit tests + build
 | --- | --- | --- |
 | 0 | Dev environment, basic layout (toolbar, sidebars, canvas), i18n (en/ja) | Done |
 | 1 | 2D canvas, grid, snap, free placement, zoom/pan | Done |
-| 2 | Multi-floor management (add / delete / duplicate) | Done (review pending) |
-| 3 | Inter-floor connections | Planned |
+| 2 | Multi-floor management (add / delete / duplicate) | Done |
+| 3 | Inter-floor connections | Done (review pending) |
 | 4 | Select / move / rotate / resize / multi-select, undo/redo | Planned |
 | 5 | Local save, JSON import/export, PNG/SVG export | Planned |
 | 6 | Test hardening, release preparation | Planned |

@@ -8,10 +8,15 @@ import { isLanguage, LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '@/i18n/language
 import { useUiStore, type ToolId } from '@/stores/uiStore';
 import type { IconName } from '@/components/ui/Icon';
 
-const TOOLS: ReadonlyArray<{ id: ToolId; icon: IconName; labelKey: 'toolbar.toolSelect' | 'toolbar.toolPan' | 'toolbar.toolRect' }> = [
+const TOOLS: ReadonlyArray<{
+  id: ToolId;
+  icon: IconName;
+  labelKey: 'toolbar.toolSelect' | 'toolbar.toolPan' | 'toolbar.toolRect' | 'toolbar.toolConnect';
+}> = [
   { id: 'select', icon: 'select', labelKey: 'toolbar.toolSelect' },
   { id: 'pan', icon: 'pan', labelKey: 'toolbar.toolPan' },
   { id: 'rect', icon: 'rect', labelKey: 'toolbar.toolRect' },
+  { id: 'connect', icon: 'link', labelKey: 'toolbar.toolConnect' },
 ];
 
 function Divider() {

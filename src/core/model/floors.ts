@@ -1,3 +1,4 @@
+import { detachFloorFromConnections } from './connections';
 import { createId, type IdGenerator } from './project';
 import type { Floor, FloorKind, Project } from './schema';
 
@@ -126,6 +127,7 @@ export function addFloor(project: Project, position: FloorPosition, newId: IdGen
 /**
  * Duplicates a floor and its objects (with new ids). The copy goes directly above the source,
  * or directly below it for basements, so the ground floor stays at level 0.
+ * Connections are not copied: where a copied staircase should lead is ambiguous.
  * `copyName` is used when the source has a custom name; auto-named sources get the automatic
  * name of the copy's level.
  */
@@ -150,12 +152,19 @@ export function duplicateFloor(
   return { project: named, floor: findFloor(named, id) };
 }
 
-/** Removes a floor and every object on it. The last floor cannot be removed. */
+/**
+ * Removes a floor and every object on it. Connection stops on the floor are dropped, and
+ * connections left with fewer than two stops are removed. The last floor cannot be removed.
+ */
 export function removeFloor(project: Project, floorId: string): Project {
   findFloor(project, floorId);
   if (project.floors.length <= 1) throw new FloorOperationError('last-floor');
   return withFloors(
-    { ...project, objects: project.objects.filter((o) => o.floorId !== floorId) },
+    {
+      ...project,
+      objects: project.objects.filter((o) => o.floorId !== floorId),
+      connections: detachFloorFromConnections(project.connections, floorId),
+    },
     project.floors.filter((f) => f.id !== floorId),
   );
 }

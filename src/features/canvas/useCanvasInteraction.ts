@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import type { CenterRect, Point } from '@/core/geometry/types';
+import { snapPoint } from '@/core/geometry/snap';
 import { screenToWorld, wheelZoomFactor } from '@/core/geometry/viewport';
 import { clickRect, dragRect, isClick, type PlacementOptions } from '@/features/objects/placement';
 import { useProjectStore } from '@/stores/projectStore';
@@ -8,7 +9,8 @@ import { useViewportStore } from './viewportStore';
 
 type Gesture =
   | { type: 'pan'; pointerId: number; last: Point }
-  | { type: 'draw'; pointerId: number; startScreen: Point; startWorld: Point };
+  | { type: 'draw'; pointerId: number; startScreen: Point; startWorld: Point }
+  | { type: 'point'; pointerId: number; startScreen: Point };
 
 export type CanvasCursor = 'default' | 'crosshair' | 'grab' | 'grabbing';
 
@@ -20,15 +22,19 @@ function placementOptions(altKey: boolean): PlacementOptions {
   };
 }
 
+export interface CanvasActions {
+  /** Rectangle tool: a rectangle was drawn or clicked. */
+  onPlaceRect: (rect: CenterRect) => void;
+  /** Connection tool: a point was clicked (already snapped when snapping applies). */
+  onPlacePoint: (point: Point) => void;
+}
+
 /**
  * Pointer / wheel handling for the map canvas: pan (pan tool, middle button, Space+drag),
- * wheel zoom around the pointer, and rectangle placement with the rect tool.
+ * wheel zoom around the pointer, rectangle placement and connection points.
  * Rendering stays in MapCanvas; placement math lives in features/objects/placement.
  */
-export function useCanvasInteraction(
-  containerRef: RefObject<HTMLDivElement | null>,
-  onPlace: (rect: CenterRect) => void,
-) {
+export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | null>, actions: CanvasActions) {
   const gesture = useRef<Gesture | null>(null);
   const [draft, setDraft] = useState<CenterRect | null>(null);
   const [panning, setPanning] = useState(false);
@@ -61,6 +67,8 @@ export function useCanvasInteraction(
     } else if (e.button === 0 && tool === 'rect') {
       const startWorld = screenToWorld(useViewportStore.getState().viewport, screen);
       gesture.current = { type: 'draw', pointerId: e.pointerId, startScreen: screen, startWorld };
+    } else if (e.button === 0 && tool === 'connect') {
+      gesture.current = { type: 'point', pointerId: e.pointerId, startScreen: screen };
     } else {
       return;
     }
@@ -79,7 +87,7 @@ export function useCanvasInteraction(
     if (g.type === 'pan') {
       viewportStore.panBy(screen.x - g.last.x, screen.y - g.last.y);
       g.last = screen;
-    } else {
+    } else if (g.type === 'draw') {
       setDraft(isClick(g.startScreen, screen) ? null : dragRect(g.startWorld, world, placementOptions(e.altKey)));
     }
   };
@@ -93,7 +101,15 @@ export function useCanvasInteraction(
       const rect = isClick(g.startScreen, screen)
         ? clickRect(g.startWorld, options)
         : dragRect(g.startWorld, screenToWorld(useViewportStore.getState().viewport, screen), options);
-      if (rect) onPlace(rect);
+      if (rect) actions.onPlaceRect(rect);
+    } else if (g.type === 'point') {
+      const screen = localPoint(e);
+      // A drag is not a click: ignore it so an accidental drag never places a stop.
+      if (isClick(g.startScreen, screen)) {
+        const options = placementOptions(e.altKey);
+        const world = screenToWorld(useViewportStore.getState().viewport, screen);
+        actions.onPlacePoint(snapPoint(world, options.gridSize, options.snap));
+      }
     }
     endGesture();
   };
@@ -128,7 +144,7 @@ export function useCanvasInteraction(
   let cursor: CanvasCursor = 'default';
   if (panning) cursor = 'grabbing';
   else if (spacePan || activeTool === 'pan') cursor = 'grab';
-  else if (activeTool === 'rect') cursor = 'crosshair';
+  else if (activeTool === 'rect' || activeTool === 'connect') cursor = 'crosshair';
 
   return {
     draft,

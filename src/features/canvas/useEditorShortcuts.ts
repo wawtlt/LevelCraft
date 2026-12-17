@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useUiStore, type ToolId } from '@/stores/uiStore';
 
-const TOOL_KEYS: Record<string, ToolId> = { v: 'select', h: 'pan', r: 'rect' };
+const TOOL_KEYS: Record<string, ToolId> = { v: 'select', h: 'pan', r: 'rect', c: 'connect' };
 
 /** Keys typed into fields or inside a modal dialog are not editor shortcuts. */
 function isTextInput(target: EventTarget | null): boolean {
@@ -13,7 +13,7 @@ function isTextInput(target: EventTarget | null): boolean {
   );
 }
 
-/** Global editor shortcuts: V / H / R switch tools, holding Space pans the canvas. */
+/** Global editor shortcuts: V / H / R / C switch tools, holding Space pans the canvas. */
 export function useEditorShortcuts(): void {
   useEffect(() => {
     const { setActiveTool, setSpacePan } = useUiStore.getState();

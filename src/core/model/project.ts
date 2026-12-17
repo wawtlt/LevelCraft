@@ -17,6 +17,7 @@ export function createProject(options: { name: string; newId?: IdGenerator }): P
     grid: { size: DEFAULT_GRID_SIZE },
     floors: [{ id: newId(), name: '1F', level: 0, kind: 'floor' }],
     objects: [],
+    connections: [],
   };
 }
 

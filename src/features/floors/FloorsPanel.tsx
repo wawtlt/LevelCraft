@@ -36,6 +36,13 @@ export function FloorsPanel({ className }: { className?: string }) {
     for (const object of project.objects) counts.set(object.floorId, (counts.get(object.floorId) ?? 0) + 1);
     return counts;
   }, [project.objects]);
+  const stopCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const connection of project.connections) {
+      for (const stop of connection.stops) counts.set(stop.floorId, (counts.get(stop.floorId) ?? 0) + 1);
+    }
+    return counts;
+  }, [project.connections]);
 
   const active = floors.find((f) => f.id === activeFloorId);
   const hasRoof = floors.some((f) => f.kind === 'roof');
@@ -43,7 +50,8 @@ export function FloorsPanel({ className }: { className?: string }) {
 
   const requestDelete = (floor: Floor) => {
     if (!canDelete) return;
-    if ((objectCounts.get(floor.id) ?? 0) > 0) setPendingDelete(floor);
+    const affected = (objectCounts.get(floor.id) ?? 0) + (stopCounts.get(floor.id) ?? 0);
+    if (affected > 0) setPendingDelete(floor);
     else removeFloor(floor.id);
   };
 
@@ -159,6 +167,7 @@ export function FloorsPanel({ className }: { className?: string }) {
         message={t('floors.deleteMessage', {
           name: pendingDelete?.name ?? '',
           n: pendingDelete ? (objectCounts.get(pendingDelete.id) ?? 0) : 0,
+          m: pendingDelete ? (stopCounts.get(pendingDelete.id) ?? 0) : 0,
         })}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}

@@ -8,8 +8,9 @@ import {
   renameFloor,
   type FloorPosition,
 } from '@/core/model/floors';
+import { addConnection, addConnectionStop, removeConnection } from '@/core/model/connections';
 import { addObject, createId, createProject, DEFAULT_OBJECT_FILL } from '@/core/model/project';
-import type { Floor, MapObject, Project } from '@/core/model/schema';
+import type { Connection, ConnectionStop, Floor, MapObject, Project } from '@/core/model/schema';
 
 interface ProjectState {
   /** The project document: the single source of truth for everything that gets saved. */
@@ -28,6 +29,10 @@ interface ProjectState {
 
   /** Places a rectangle on the active floor and returns it. */
   addRect: (rect: CenterRect, name: string) => MapObject;
+
+  addConnection: (connection: Connection) => void;
+  addConnectionStop: (connectionId: string, stop: ConnectionStop) => void;
+  removeConnection: (connectionId: string) => void;
 }
 
 function initialState(): Pick<ProjectState, 'project' | 'activeFloorId'> {
@@ -81,4 +86,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
     set((s) => ({ project: addObject(s.project, object) }));
     return object;
   },
+
+  addConnection: (connection) => set((s) => ({ project: addConnection(s.project, connection) })),
+  addConnectionStop: (connectionId, stop) =>
+    set((s) => ({ project: addConnectionStop(s.project, connectionId, stop) })),
+  removeConnection: (connectionId) => set((s) => ({ project: removeConnection(s.project, connectionId) })),
 }));

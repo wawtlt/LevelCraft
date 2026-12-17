@@ -20,6 +20,7 @@ export const ja: Messages = {
     toolSelect: '選択 (V)',
     toolPan: 'パン (H)',
     toolRect: '矩形 (R)',
+    toolConnect: '接続 (C)',
     grid: 'グリッド表示',
     snap: 'グリッドにスナップ',
     zoom: 'ズーム',
@@ -41,7 +42,8 @@ export const ja: Messages = {
     copyName: '{{name}} のコピー',
     objectCount: 'オブジェクト {{n}} 個',
     deleteTitle: '階層を削除',
-    deleteMessage: '「{{name}}」を削除しますか？この階層のオブジェクト {{n}} 個も削除されます。この操作は元に戻せません。',
+    deleteMessage:
+      '「{{name}}」を削除しますか？この階層のオブジェクト {{n}} 個も削除され、接続の端 {{m}} か所が外れます。この操作は元に戻せません。',
     category: {
       roof: '屋上',
       upper: '上階',
@@ -52,6 +54,31 @@ export const ja: Messages = {
   objects: {
     title: 'オブジェクト',
     empty: 'この階層にオブジェクトはありません。矩形ツール (R) を選んでキャンバス上をドラッグしてください。',
+  },
+  connections: {
+    title: '接続',
+    empty: '接続はまだありません。接続ツール (C) で階層どうしをつなげます。',
+    addStop: 'このエレベーターに停止階を追加',
+    delete: '接続を削除',
+    deleteMessage: '「{{name}}」を削除しますか？この操作は元に戻せません。',
+  },
+  connectionKinds: {
+    stairs: '階段',
+    elevator: 'エレベーター',
+    ladder: 'はしご',
+    ramp: 'スロープ',
+    drop: '穴・落下',
+    warp: 'ワープ',
+  },
+  connectTool: {
+    kind: '接続の種類',
+    oneWay: '一方通行',
+    stepStart: '{{floor}} で始点をクリックしてください。',
+    stepFloor: '行き先の階を選んでください:',
+    stepEnd: '{{floor}} で終点をクリックしてください。',
+    stepMore: '停止階を追加するか、完了してください:',
+    done: '完了',
+    noDestination: 'この階からつなげる階がありません。階を追加するか、別の階に切り替えてください。',
   },
   objectKinds: {
     rect: '矩形',

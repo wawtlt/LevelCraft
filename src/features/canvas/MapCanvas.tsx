@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Layer, Line, Rect, Stage } from 'react-konva';
 import type { CenterRect } from '@/core/geometry/types';
 import { objectsOnFloor } from '@/core/model/project';
+import { ConnectionMarkers } from '@/features/connections/ConnectionMarkers';
+import { ConnectionToolBar } from '@/features/connections/ConnectionToolBar';
+import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
 import { nextObjectName } from '@/features/objects/naming';
 import { useElementSize } from '@/hooks/useElementSize';
 import { withAlpha } from '@/lib/format';
@@ -11,7 +14,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { canvasTheme } from '@/styles/theme';
 import { CanvasStatusBar } from './CanvasStatusBar';
 import { computeGridLines, type GridLineKind } from './grid';
-import { useCanvasInteraction } from './useCanvasInteraction';
+import { useCanvasInteraction, type CanvasActions } from './useCanvasInteraction';
 import { GRID_MAJOR_EVERY, useViewportStore } from './viewportStore';
 
 const GRID_STROKE: Record<GridLineKind, string> = {
@@ -45,15 +48,21 @@ export function MapCanvas() {
 
   useEffect(() => setCanvasSize(width, height), [setCanvasSize, width, height]);
 
-  const onPlace = useCallback(
-    (rect: CenterRect) => {
-      const names = useProjectStore.getState().project.objects.map((o) => o.name);
-      addRect(rect, nextObjectName(t('objectKinds.rect'), names));
-    },
+  const connectionDraft = useConnectionToolStore((s) => s.draft);
+  const highlightedConnectionId = useConnectionToolStore((s) => s.highlightedId);
+
+  const actions = useMemo<CanvasActions>(
+    () => ({
+      onPlaceRect: (rect: CenterRect) => {
+        const names = useProjectStore.getState().project.objects.map((o) => o.name);
+        addRect(rect, nextObjectName(t('objectKinds.rect'), names));
+      },
+      onPlacePoint: (point) => useConnectionToolStore.getState().placeStop(point),
+    }),
     [addRect, t],
   );
 
-  const { draft, cursor, handlers } = useCanvasInteraction(containerRef, onPlace);
+  const { draft, cursor, handlers } = useCanvasInteraction(containerRef, actions);
 
   const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
 
@@ -137,8 +146,20 @@ export function MapCanvas() {
               />
             )}
           </Layer>
+
+          {/* Screen-space overlay: connection markers keep their size at any zoom. */}
+          <Layer listening={false}>
+            <ConnectionMarkers
+              project={project}
+              floorId={activeFloorId}
+              viewport={viewport}
+              highlightedId={highlightedConnectionId}
+              draft={connectionDraft}
+            />
+          </Layer>
         </Stage>
       )}
+      <ConnectionToolBar />
       <CanvasStatusBar />
     </div>
   );

@@ -57,12 +57,19 @@ migration.
     fill;                             // #RRGGBB[AA]
     properties: Record<string, unknown>; // engine-specific data, never interpreted
   }>,
+  connections: Array<{
+    id; name;
+    kind: 'stairs' | 'elevator' | 'ladder' | 'ramp' | 'drop' | 'warp';
+    oneWay: boolean;                  // one-way = stops[0] → stops[1]
+    stops: Array<{ floorId; x; y }>;  // ≥ 2; floors by id; map units, fractions allowed
+    properties: Record<string, unknown>;
+  }>,
 }
 ```
 
 Cross-reference rules checked by the schema: unique floor ids and levels, at most one
-roof on the top level, unique object ids, every object's `floorId` exists. Inter-floor
-`connections` are added in Phase 3.
+roof on the top level, unique object ids, every object's `floorId` exists, unique
+connection ids, and every connection satisfies its kind's rules (below).
 
 ## Floors (Phase 2, `core/model/floors.ts`)
 
@@ -80,6 +87,28 @@ roof on the top level, unique object ids, every object's `floorId` exists. Inter
 - Delete: removes the floor and its objects; asks for confirmation when objects would be
   lost. The last remaining floor cannot be deleted. The floor below becomes active.
 - Rename: double-click a floor (or the pencil button). Empty names are ignored.
+
+## Connections (Phase 3, `core/model/connectionRules.ts`, `connections.ts`)
+
+| Kind | Stops | Same floor | Direction |
+| --- | --- | --- | --- |
+| stairs, ladder, ramp | exactly 2 | no | two-way |
+| elevator | 2 or more, one per floor | no | two-way |
+| drop | exactly 2 | no | one-way, downwards only |
+| warp | exactly 2 | yes | user choice |
+
+- `validateConnection` is the single source of these rules; the schema and every operation
+  use it, so an invalid connection never enters the document.
+- Creating (connection tool, C): click the first stop → choose the next floor (the view
+  switches) → click the stop there. Elevators can keep adding floors until "Done"; existing
+  elevators get more floors with the panel's + button. Esc ends the operation (a connection
+  that already has two stops is kept). The view returns to the starting floor.
+- Stops on other floors of the connection being built are shown as faint ghosts, so ends
+  can be lined up in the shared coordinate system.
+- Deleting a floor drops its stops; connections left with fewer than two stops are removed.
+  Duplicating a floor does not copy connections.
+- Markers are drawn in screen space (constant size); the label says where you can go:
+  `↔ 2F`, `→ B1F`, `← 2F`.
 
 ## Interaction (Phase 1)
 
@@ -104,8 +133,11 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   pointer position in the status bar.
 - Phase 2: floors — add (floor / basement / roof), duplicate, delete, rename, switch the
   active floor; objects are placed on and shown for the active floor only.
-- Not yet: inter-floor connections (Phase 3), selecting / moving / editing objects and
-  undo (Phase 4), saving (Phase 5 — reloading the page loses the project for now).
+- Phase 3: connections — 6 kinds, multi-floor elevators, one-way drops / warps, panel
+  with delete and "add floor to elevator", markers and labels on the canvas.
+- Not yet: selecting / moving / editing objects and connection stops, renaming
+  connections, removing a single elevator stop, undo (Phase 4); saving (Phase 5 —
+  reloading the page loses the project for now).
 
 ## Provisional decisions (confirm or change)
 

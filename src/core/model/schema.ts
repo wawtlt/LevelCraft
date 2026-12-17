@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONNECTION_KINDS, validateConnection } from './connectionRules';
 
 /**
  * Project document schema.
@@ -46,6 +47,27 @@ export const MapObjectSchema = z.object({
   properties: z.record(z.string(), z.unknown()),
 });
 
+/** One end (or stop) of a connection: a point on a floor, in map units. */
+export const ConnectionStopSchema = z.object({
+  floorId: Id,
+  x: Finite,
+  y: Finite,
+});
+
+/**
+ * A link between floors (stairs, elevator, ...). Rules per kind live in connectionRules.ts.
+ * One-way connections go from stops[0] to stops[1].
+ */
+export const ConnectionSchema = z.object({
+  id: Id,
+  kind: z.enum(CONNECTION_KINDS),
+  name: z.string(),
+  oneWay: z.boolean(),
+  stops: z.array(ConnectionStopSchema).min(2),
+  /** Free-form, engine-specific data. LevelCraft never interprets it. */
+  properties: z.record(z.string(), z.unknown()),
+});
+
 export const GridSettingsSchema = z.object({
   /** Grid cell size in map units. */
   size: Positive,
@@ -59,6 +81,7 @@ export const ProjectSchema = z
     grid: GridSettingsSchema,
     floors: z.array(FloorSchema).min(1),
     objects: z.array(MapObjectSchema),
+    connections: z.array(ConnectionSchema),
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
@@ -100,10 +123,27 @@ export const ProjectSchema = z
         });
       }
     });
+
+    const connectionIds = new Set<string>();
+    project.connections.forEach((connection, index) => {
+      if (connectionIds.has(connection.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Duplicate connection id "${connection.id}"`,
+          path: ['connections', index, 'id'],
+        });
+      }
+      connectionIds.add(connection.id);
+      for (const problem of validateConnection(project.floors, connection)) {
+        ctx.addIssue({ code: 'custom', message: problem, path: ['connections', index] });
+      }
+    });
   });
 
 export type Floor = z.infer<typeof FloorSchema>;
 export type FloorKind = Floor['kind'];
+export type ConnectionStop = z.infer<typeof ConnectionStopSchema>;
+export type Connection = z.infer<typeof ConnectionSchema>;
 export type MapObject = z.infer<typeof MapObjectSchema>;
 export type MapObjectKind = MapObject['kind'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;
