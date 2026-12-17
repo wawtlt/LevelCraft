@@ -1,0 +1,43 @@
+@import 'tailwindcss';
+
+/*
+ * Theme tokens. Canvas (Konva) colors live in ./theme.ts — keep them in sync.
+ */
+@theme {
+  --color-app: #0d0f13;
+  --color-panel: #14171d;
+  --color-panel-raised: #1a1e26;
+  --color-canvas: #0f1116;
+  --color-line: #242934;
+  --color-line-strong: #333a47;
+  --color-fg: #e4e7ec;
+  --color-fg-muted: #9aa3b2;
+  --color-fg-subtle: #677083;
+  --color-accent: #4c8dff;
+  --color-accent-soft: #1b2f52;
+
+  --font-sans: 'Inter', 'Segoe UI', 'Noto Sans JP', 'Hiragino Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background-color: var(--color-app);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}

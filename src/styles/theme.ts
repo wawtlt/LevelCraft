@@ -1,0 +1,10 @@
+/**
+ * Colors used inside the Konva canvas (Konva cannot read CSS variables).
+ * Keep in sync with the @theme tokens in ./index.css.
+ */
+export const canvasTheme = {
+  background: '#0f1116',
+  gridMinor: '#1a1e26',
+  gridMajor: '#262c38',
+  gridOrigin: '#3b4a66',
+} as const;

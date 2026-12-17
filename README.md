@@ -1,0 +1,43 @@
+# LevelCraft
+
+An open-source, engine-agnostic **2D multi-floor game map editor**. Design basements,
+ground floors and rooftops of a building as one project, with grid-snapped or free
+placement, and export the result for Roblox, Unity, Unreal Engine, Godot or anything else.
+
+> Status: **Phase 0** — development environment and basic UI layout. Editing features are
+> not implemented yet. See the roadmap below.
+
+## Getting started
+
+Requirements: Node.js 20.19+ (LTS recommended).
+
+```bash
+npm install
+npm run dev
+```
+
+Other scripts:
+
+```bash
+npm run typecheck   # TypeScript (strict)
+npm run test        # unit tests (Vitest)
+npm run build       # production build
+npm run test:e2e    # end-to-end tests (Playwright); first run: npx playwright install chromium
+                    # or reuse an installed browser: PLAYWRIGHT_CHANNEL=msedge npm run test:e2e
+npm run check       # typecheck + unit tests + build
+```
+
+## Roadmap
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 0 | Dev environment, basic layout (toolbar, sidebars, canvas), i18n (en/ja) | In progress |
+| 1 | 2D canvas, grid, snap, free placement, zoom/pan | Planned |
+| 2 | Multi-floor management (add / delete / duplicate) | Planned |
+| 3 | Inter-floor connections | Planned |
+| 4 | Select / move / rotate / resize / multi-select, undo/redo | Planned |
+| 5 | Local save, JSON import/export, PNG/SVG export | Planned |
+| 6 | Test hardening, release preparation | Planned |
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) for design
+rules and contribution guidelines.
