@@ -1,5 +1,6 @@
 import { clean } from '../geometry/transform';
 import { validateConnection } from './connectionRules';
+import { dropDanglingLinks, noteRect } from './notes';
 import { MapObjectSchema, type Connection, type MapObject, type Project } from './schema';
 
 /**
@@ -19,16 +20,29 @@ export interface StopRef {
   index: number;
 }
 
-/** A set of editable items: objects and individual connection stops. */
+/**
+ * A set of editable items: objects, individual connection stops, notes and link lines.
+ * `noteIds` / `linkIds` may be left out (= none).
+ */
 export interface ItemRefs {
   objectIds: readonly string[];
   stops: readonly StopRef[];
+  noteIds?: readonly string[];
+  linkIds?: readonly string[];
 }
 
 export const EMPTY_ITEMS: ItemRefs = { objectIds: [], stops: [] };
 
+export const noteIdsOf = (items: ItemRefs): readonly string[] => items.noteIds ?? [];
+export const linkIdsOf = (items: ItemRefs): readonly string[] => items.linkIds ?? [];
+
+/** Number of items of every kind. */
+export function itemCount(items: ItemRefs): number {
+  return items.objectIds.length + items.stops.length + noteIdsOf(items).length + linkIdsOf(items).length;
+}
+
 export function isEmptyItems(items: ItemRefs): boolean {
-  return items.objectIds.length === 0 && items.stops.length === 0;
+  return itemCount(items) === 0;
 }
 
 function stopKeysByConnection(stops: readonly StopRef[]): Map<string, Set<number>> {
@@ -45,13 +59,18 @@ function assertConnection(project: Project, connection: Connection): void {
   if (problems.length > 0) throw new EditError(problems.join('; '));
 }
 
-/** Moves objects and stops by (dx, dy) map units. */
+/** Moves objects, stops and notes by (dx, dy) map units (links follow their ends). */
 export function translateItems(project: Project, items: ItemRefs, dx: number, dy: number): Project {
   if (isEmptyItems(items) || (dx === 0 && dy === 0)) return project;
   const objectIds = new Set(items.objectIds);
+  const noteIds = new Set(noteIdsOf(items));
   const stops = stopKeysByConnection(items.stops);
   return {
     ...project,
+    notes:
+      noteIds.size === 0
+        ? project.notes
+        : project.notes.map((n) => (noteIds.has(n.id) ? { ...n, x: clean(n.x + dx), y: clean(n.y + dy) } : n)),
     objects: project.objects.map((o) =>
       objectIds.has(o.id) ? { ...o, x: clean(o.x + dx), y: clean(o.y + dy) } : o,
     ),
@@ -96,32 +115,65 @@ export function setStopPosition(project: Project, ref: StopRef, x: number, y: nu
 }
 
 /**
- * Deletes objects and connection stops. A connection that would keep fewer than two stops is
- * deleted as a whole (a staircase with one end connects nothing).
+ * Deletes objects, connection stops, notes and links. A connection that would keep fewer than
+ * two stops is deleted as a whole (a staircase with one end connects nothing). Links of deleted
+ * objects / notes are deleted too, so no link ever points at nothing.
  */
 export function removeItems(project: Project, items: ItemRefs): Project {
   if (isEmptyItems(items)) return project;
   const objectIds = new Set(items.objectIds);
+  const noteIds = new Set(noteIdsOf(items));
+  const linkIds = new Set(linkIdsOf(items));
   const stops = stopKeysByConnection(items.stops);
-  return {
+  return dropDanglingLinks({
     ...project,
     objects: project.objects.filter((o) => !objectIds.has(o.id)),
+    notes: project.notes.filter((n) => !noteIds.has(n.id)),
+    links: project.links.filter((l) => !linkIds.has(l.id)),
     connections: project.connections.flatMap((c) => {
       const indexes = stops.get(c.id);
       if (!indexes) return [c];
       const remaining = c.stops.filter((_, i) => !indexes.has(i));
       return remaining.length >= 2 ? [{ ...c, stops: remaining }] : [];
     }),
-  };
+  });
 }
 
-/** Drops references to items that no longer exist (e.g. after undo). */
+/** Floor of a link end, or undefined when the end does not exist. */
+function endFloor(project: Project, kind: 'object' | 'note', id: string): string | undefined {
+  return kind === 'object' ? project.objects.find((o) => o.id === id)?.floorId : project.notes.find((n) => n.id === id)?.floorId;
+}
+
+/**
+ * Drops references to items that no longer exist or are not on the floor (e.g. after undo).
+ * A link stays selectable while at least one of its ends is on the floor.
+ */
 export function pruneItems(project: Project, items: ItemRefs, floorId: string): ItemRefs {
   const objectIds = items.objectIds.filter((id) => project.objects.some((o) => o.id === id && o.floorId === floorId));
   const stops = items.stops.filter(
     (ref) => project.connections.find((c) => c.id === ref.connectionId)?.stops[ref.index]?.floorId === floorId,
   );
-  return objectIds.length === items.objectIds.length && stops.length === items.stops.length
-    ? items
-    : { objectIds, stops };
+  const noteIds = noteIdsOf(items).filter((id) => project.notes.some((n) => n.id === id && n.floorId === floorId));
+  const linkIds = linkIdsOf(items).filter((id) => {
+    const link = project.links.find((l) => l.id === id);
+    return (
+      link !== undefined &&
+      (endFloor(project, link.from.kind, link.from.id) === floorId || endFloor(project, link.to.kind, link.to.id) === floorId)
+    );
+  });
+  const unchanged =
+    objectIds.length === items.objectIds.length &&
+    stops.length === items.stops.length &&
+    noteIds.length === noteIdsOf(items).length &&
+    linkIds.length === linkIdsOf(items).length;
+  if (unchanged) return items;
+  return {
+    objectIds,
+    stops,
+    ...(items.noteIds ? { noteIds } : {}),
+    ...(items.linkIds ? { linkIds } : {}),
+  };
 }
+
+/** The selection rectangle of a note (collapsed notes: the title bar). */
+export { noteRect };

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { EMPTY_ITEMS, pruneItems, type ItemRefs, type StopRef } from '@/core/model/edit';
+import { EMPTY_ITEMS, linkIdsOf, noteIdsOf, pruneItems, type ItemRefs, type StopRef } from '@/core/model/edit';
 import { useProjectStore } from '@/stores/projectStore';
 
 interface SelectionState {
@@ -9,6 +9,8 @@ interface SelectionState {
   clear: () => void;
   toggleObject: (objectId: string) => void;
   toggleStop: (ref: StopRef) => void;
+  toggleNote: (noteId: string) => void;
+  toggleLink: (linkId: string) => void;
 }
 
 export const sameStop = (a: StopRef, b: StopRef) => a.connectionId === b.connectionId && a.index === b.index;
@@ -21,13 +23,30 @@ export function isStopSelected(selection: ItemRefs, ref: StopRef): boolean {
   return selection.stops.some((s) => sameStop(s, ref));
 }
 
+export function isNoteSelected(selection: ItemRefs, noteId: string): boolean {
+  return noteIdsOf(selection).includes(noteId);
+}
+
+export function isLinkSelected(selection: ItemRefs, linkId: string): boolean {
+  return linkIdsOf(selection).includes(linkId);
+}
+
 /** Union of two selections without duplicates. */
 export function mergeItems(a: ItemRefs, b: ItemRefs): ItemRefs {
-  return {
+  const merged: ItemRefs = {
     objectIds: [...new Set([...a.objectIds, ...b.objectIds])],
     stops: [...a.stops, ...b.stops.filter((s) => !isStopSelected(a, s))],
   };
+  const noteIds = [...new Set([...noteIdsOf(a), ...noteIdsOf(b)])];
+  const linkIds = [...new Set([...linkIdsOf(a), ...linkIdsOf(b)])];
+  return {
+    ...merged,
+    ...(noteIds.length > 0 || a.noteIds || b.noteIds ? { noteIds } : {}),
+    ...(linkIds.length > 0 || a.linkIds || b.linkIds ? { linkIds } : {}),
+  };
 }
+
+const toggle = (ids: readonly string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
 export const useSelectionStore = create<SelectionState>()((set) => ({
   selection: EMPTY_ITEMS,
@@ -45,6 +64,8 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
         ? { ...selection, stops: selection.stops.filter((s) => !sameStop(s, ref)) }
         : { ...selection, stops: [...selection.stops, ref] },
     })),
+  toggleNote: (noteId) => set(({ selection }) => ({ selection: { ...selection, noteIds: toggle(noteIdsOf(selection), noteId) } })),
+  toggleLink: (linkId) => set(({ selection }) => ({ selection: { ...selection, linkIds: toggle(linkIdsOf(selection), linkId) } })),
 }));
 
 // Keep the selection valid: clear it when the floor changes, drop deleted items (undo, delete).

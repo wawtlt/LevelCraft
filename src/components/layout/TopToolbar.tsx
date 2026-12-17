@@ -10,20 +10,28 @@ import { createNewProject, saveNow } from '@/features/persistence/persistenceSto
 import { setLanguage } from '@/i18n';
 import { isLanguage, LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '@/i18n/language';
 import { useProjectStore } from '@/stores/projectStore';
-import { useUiStore, type ToolId, type ViewMode } from '@/stores/uiStore';
+import { ANNOTATION_MODES, useUiStore, type AnnotationMode, type ToolId, type ViewMode } from '@/stores/uiStore';
 import type { IconName } from '@/components/ui/Icon';
 import { ProjectTitle } from './ProjectTitle';
 
 const TOOLS: ReadonlyArray<{
   id: ToolId;
   icon: IconName;
-  labelKey: 'toolbar.toolSelect' | 'toolbar.toolPan' | 'toolbar.toolRect' | 'toolbar.toolConnect';
+  labelKey: 'toolbar.toolSelect' | 'toolbar.toolPan' | 'toolbar.toolRect' | 'toolbar.toolConnect' | 'toolbar.toolNote' | 'toolbar.toolLink';
 }> = [
   { id: 'select', icon: 'select', labelKey: 'toolbar.toolSelect' },
   { id: 'pan', icon: 'pan', labelKey: 'toolbar.toolPan' },
   { id: 'rect', icon: 'rect', labelKey: 'toolbar.toolRect' },
   { id: 'connect', icon: 'link', labelKey: 'toolbar.toolConnect' },
+  { id: 'note', icon: 'note', labelKey: 'toolbar.toolNote' },
+  { id: 'link', icon: 'linkLine', labelKey: 'toolbar.toolLink' },
 ];
+
+const ANNOTATION_UI: Record<AnnotationMode, { icon: IconName; labelKey: 'toolbar.annotationsShow' | 'toolbar.annotationsFocus' | 'toolbar.annotationsHide' }> = {
+  show: { icon: 'eye', labelKey: 'toolbar.annotationsShow' },
+  focus: { icon: 'focus', labelKey: 'toolbar.annotationsFocus' },
+  hide: { icon: 'eyeOff', labelKey: 'toolbar.annotationsHide' },
+};
 
 const VIEWS: ReadonlyArray<{
   id: ViewMode;
@@ -35,9 +43,9 @@ const VIEWS: ReadonlyArray<{
   { id: 'combined', icon: 'combined', labelKey: 'toolbar.viewCombined' },
 ];
 
-/** `wideOnly`: dropped below the lg breakpoint, where every pixel of toolbar width counts. */
+/** `wideOnly`: dropped below the xl breakpoint, where every pixel of toolbar width counts. */
 function Divider({ wideOnly = false }: { wideOnly?: boolean }) {
-  return <div className={`mx-1.5 h-5 w-px shrink-0 bg-line ${wideOnly ? 'hidden lg:block' : ''}`} aria-hidden="true" />;
+  return <div className={`mx-1 h-5 w-px shrink-0 bg-line lg:mx-1.5 ${wideOnly ? 'hidden xl:block' : ''}`} aria-hidden="true" />;
 }
 
 export function TopToolbar() {
@@ -51,6 +59,9 @@ export function TopToolbar() {
   const viewMode = useUiStore((s) => s.viewMode);
   const setViewMode = useUiStore((s) => s.setViewMode);
   const currentView = VIEWS.find((v) => v.id === viewMode) ?? VIEWS[0]!;
+  const annotations = useUiStore((s) => s.annotations);
+  const setAnnotations = useUiStore((s) => s.setAnnotations);
+  const annotationUi = ANNOTATION_UI[annotations];
   const zoom = useViewportStore((s) => zoomOf(s.viewport));
   const zoomStep = useViewportStore((s) => s.zoomStep);
   const resetView = useViewportStore((s) => s.resetView);
@@ -64,14 +75,14 @@ export function TopToolbar() {
     // Narrow windows: the app name and save-status text collapse, the project name field
     // shrinks, and below ~720 px the toolbar scrolls sideways instead of overlapping.
     <header className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line bg-panel px-2 [scrollbar-width:thin]">
-      <div className="mr-2 flex shrink-0 items-center gap-2 pl-1">
+      <div className="mr-1 flex shrink-0 items-center gap-2 pl-1 lg:mr-2">
         <div
           className="grid h-6 w-6 place-items-center rounded-md bg-accent text-[11px] font-bold text-white"
           title={t('app.name')}
         >
           LC
         </div>
-        <span className="hidden text-sm font-semibold tracking-tight lg:inline">{t('app.name')}</span>
+        <span className="hidden text-sm font-semibold tracking-tight xl:inline">{t('app.name')}</span>
       </div>
 
       <Divider wideOnly />
@@ -101,7 +112,7 @@ export function TopToolbar() {
 
       <div className="min-w-2 flex-1" />
 
-      <div role="group" aria-label={t('toolbar.viewMode')} className="hidden shrink-0 items-center gap-0.5 lg:flex">
+      <div role="group" aria-label={t('toolbar.viewMode')} className="hidden shrink-0 items-center gap-0.5 xl:flex">
         {VIEWS.map((view) => (
           <IconButton
             key={view.id}
@@ -112,8 +123,8 @@ export function TopToolbar() {
           />
         ))}
       </div>
-      {/* Narrow windows: one button that cycles through the view modes. */}
-      <span className="lg:hidden">
+      {/* Narrower windows: one button that cycles through the view modes. */}
+      <span className="xl:hidden">
         <IconButton
           icon={currentView.icon}
           label={t('toolbar.viewCycle', { mode: t(currentView.labelKey) })}
@@ -122,12 +133,21 @@ export function TopToolbar() {
       </span>
       <Divider wideOnly />
 
+      <IconButton
+        icon={annotationUi.icon}
+        label={t('toolbar.annotations', { mode: t(annotationUi.labelKey) })}
+        active={annotations !== 'hide'}
+        onClick={() => setAnnotations(ANNOTATION_MODES[(ANNOTATION_MODES.indexOf(annotations) + 1) % ANNOTATION_MODES.length]!)}
+      />
       <IconButton icon="grid" label={t('toolbar.grid')} active={showGrid} onClick={toggleGrid} />
       <IconButton icon="magnet" label={t('toolbar.snap')} active={snapToGrid} onClick={toggleSnap} />
 
       <Divider />
       <div role="group" aria-label={t('toolbar.zoom')} className="flex shrink-0 items-center">
-        <IconButton icon="minus" label={t('toolbar.zoomOut')} onClick={() => zoomStep(-1)} disabled={zoom <= MIN_ZOOM} />
+        {/* Below lg the wheel zooms and the % button resets; − / + make room for the tools. */}
+        <span className="hidden lg:contents">
+          <IconButton icon="minus" label={t('toolbar.zoomOut')} onClick={() => zoomStep(-1)} disabled={zoom <= MIN_ZOOM} />
+        </span>
         <button
           type="button"
           onClick={resetView}
@@ -138,7 +158,9 @@ export function TopToolbar() {
         >
           {Math.round(zoom * 100)}%
         </button>
-        <IconButton icon="plus" label={t('toolbar.zoomIn')} onClick={() => zoomStep(1)} disabled={zoom >= MAX_ZOOM} />
+        <span className="hidden lg:contents">
+          <IconButton icon="plus" label={t('toolbar.zoomIn')} onClick={() => zoomStep(1)} disabled={zoom >= MAX_ZOOM} />
+        </span>
       </div>
 
       <Divider />

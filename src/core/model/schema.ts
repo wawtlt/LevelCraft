@@ -7,8 +7,13 @@ import { CONNECTION_KINDS, validateConnection } from './connectionRules';
  * Every breaking change bumps SCHEMA_VERSION and adds a migration in serialization.ts.
  *   1: floors, objects, connections (v0.1.0)
  *   2: image library (`assets`) and optional `image` on objects
+ *   3: notes and link lines (`notes`, `links`)
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+export const LINK_TYPES = ['relation', 'trigger', 'dependency', 'route', 'custom'] as const;
+export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
+export const LINK_END_KINDS = ['object', 'note'] as const;
 
 export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'] as const;
 export const IMAGE_FITS = ['stretch', 'contain', 'cover'] as const;
@@ -112,6 +117,50 @@ export const ConnectionSchema = z.object({
   properties: z.record(z.string(), z.unknown()),
 });
 
+/**
+ * A note on the map (gimmick / spec memo). Separate from objects: it never takes part in
+ * engine data, only in design. Axis-aligned; x / y is the center like objects. A collapsed
+ * note shows only its title bar (the stored size is kept for expanding again).
+ */
+export const NoteSchema = z.object({
+  id: Id,
+  floorId: Id,
+  x: Finite,
+  y: Finite,
+  width: Positive,
+  height: Positive,
+  title: z.string(),
+  body: z.string(),
+  color: HexColor,
+  /** Free label for grouping and filtering ("" = none). */
+  category: z.string(),
+  collapsed: z.boolean(),
+});
+
+/** One end of a link line: an object or a note, by id (any floor). */
+export const LinkEndSchema = z.object({
+  kind: z.enum(LINK_END_KINDS),
+  id: Id,
+});
+
+/**
+ * A line between two objects / notes describing how they relate (gimmick design). Not the
+ * same as `connections`, which are walkable routes between floors. Direction: from → to.
+ */
+export const LinkSchema = z.object({
+  id: Id,
+  from: LinkEndSchema,
+  to: LinkEndSchema,
+  type: z.enum(LINK_TYPES),
+  /** Short text on the line (the type name is shown when empty). */
+  label: z.string(),
+  description: z.string(),
+  color: HexColor,
+  style: z.enum(LINE_STYLES),
+  /** Arrowhead at the `to` end. */
+  arrow: z.boolean(),
+});
+
 export const GridSettingsSchema = z.object({
   /** Grid cell size in map units. */
   size: Positive,
@@ -127,6 +176,8 @@ export const ProjectSchema = z
     objects: z.array(MapObjectSchema),
     connections: z.array(ConnectionSchema),
     assets: z.array(PixelAssetSchema),
+    notes: z.array(NoteSchema),
+    links: z.array(LinkSchema),
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
@@ -186,6 +237,33 @@ export const ProjectSchema = z
       }
     });
 
+    const noteIds = new Set<string>();
+    project.notes.forEach((note, index) => {
+      if (noteIds.has(note.id) || objectIds.has(note.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate note id "${note.id}"`, path: ['notes', index, 'id'] });
+      }
+      noteIds.add(note.id);
+      if (!floorIds.has(note.floorId)) {
+        ctx.addIssue({ code: 'custom', message: `Note refers to unknown floor "${note.floorId}"`, path: ['notes', index, 'floorId'] });
+      }
+    });
+    const linkIds = new Set<string>();
+    project.links.forEach((link, index) => {
+      if (linkIds.has(link.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate link id "${link.id}"`, path: ['links', index, 'id'] });
+      }
+      linkIds.add(link.id);
+      for (const end of ['from', 'to'] as const) {
+        const { kind, id } = link[end];
+        if (!(kind === 'object' ? objectIds : noteIds).has(id)) {
+          ctx.addIssue({ code: 'custom', message: `Link refers to unknown ${kind} "${id}"`, path: ['links', index, end] });
+        }
+      }
+      if (link.from.kind === link.to.kind && link.from.id === link.to.id) {
+        ctx.addIssue({ code: 'custom', message: 'A link cannot connect an item to itself', path: ['links', index] });
+      }
+    });
+
     const connectionIds = new Set<string>();
     project.connections.forEach((connection, index) => {
       if (connectionIds.has(connection.id)) {
@@ -211,6 +289,11 @@ export type PixelAsset = z.infer<typeof PixelAssetSchema>;
 export type ImageMimeType = PixelAsset['mimeType'];
 export type ObjectImage = z.infer<typeof ObjectImageSchema>;
 export type ImageFit = ObjectImage['fit'];
+export type Note = z.infer<typeof NoteSchema>;
+export type LinkEnd = z.infer<typeof LinkEndSchema>;
+export type Link = z.infer<typeof LinkSchema>;
+export type LinkType = Link['type'];
+export type LineStyle = Link['style'];
 export type MapObjectKind = MapObject['kind'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;
 export type Project = z.infer<typeof ProjectSchema>;

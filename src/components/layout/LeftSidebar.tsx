@@ -1,12 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { objectsOnFloor } from '@/core/model/project';
 import { ConnectionsPanel } from '@/features/connections/ConnectionsPanel';
 import { FloorsPanel } from '@/features/floors/FloorsPanel';
+import { NotesList } from '@/features/notes/NotesList';
+import { Icon } from '@/components/ui/Icon';
 import { useSelectionStore } from '@/features/selection/selectionStore';
 import { formatNumber } from '@/lib/format';
 import { useProjectStore } from '@/stores/projectStore';
-import { EmptyState, PanelSection } from './PanelSection';
+import { EmptyState } from './PanelSection';
 
 export function LeftSidebar() {
   const { t } = useTranslation();
@@ -14,49 +16,78 @@ export function LeftSidebar() {
   const activeFloorId = useProjectStore((s) => s.activeFloorId);
   const selection = useSelectionStore((s) => s.selection);
   const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
+  const noteCount = project.notes.filter((n) => n.floorId === activeFloorId).length;
+  const [tab, setTab] = useState<'objects' | 'notes'>('objects');
 
   return (
     <aside
-      aria-label={`${t('floors.title')} / ${t('objects.title')} / ${t('connections.title')}`}
+      aria-label={`${t('floors.title')} / ${t('objects.title')} / ${t('notes.title')} / ${t('connections.title')}`}
       className="flex w-56 shrink-0 flex-col xl:w-64 border-r border-line bg-panel"
     >
       <FloorsPanel className="h-[40%] border-b border-line" />
 
-      <PanelSection title={t('objects.title')} icon="objects" className="min-h-0 flex-1 border-b border-line">
-        {objects.length === 0 ? (
-          <EmptyState>{t('objects.empty')}</EmptyState>
-        ) : (
-          <ul aria-label={t('objects.title')} data-testid="object-list" className="py-1">
-            {objects.map((object) => {
-              const selected = selection.objectIds.includes(object.id);
-              return (
-                <li key={object.id} className="mx-1">
-                  <button
-                    type="button"
-                    aria-label={object.name}
-                    aria-pressed={selected}
-                    onClick={(e) => {
-                      const store = useSelectionStore.getState();
-                      if (e.shiftKey || e.ctrlKey || e.metaKey) store.toggleObject(object.id);
-                      else store.select({ objectIds: [object.id], stops: [] });
-                    }}
-                    className={[
-                      'flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-fg-muted',
-                      selected ? 'bg-accent-soft' : 'hover:bg-panel-raised',
-                    ].join(' ')}
-                  >
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm border" style={{ borderColor: object.fill }} />
-                    <span className="min-w-0 flex-1 truncate text-fg">{object.name}</span>
-                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
-                      {formatNumber(object.width)} × {formatNumber(object.height)}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </PanelSection>
+      <section className="flex min-h-0 flex-1 flex-col border-b border-line">
+        {/* Objects and notes share one section: tabs keep the sidebar from getting crowded. */}
+        <div role="tablist" aria-label={`${t('objects.title')} / ${t('notes.title')}`} className="flex h-9 shrink-0 items-center gap-1 border-b border-line px-2">
+          {(
+            [
+              ['objects', 'objects', t('objects.title'), objects.length],
+              ['notes', 'note', t('notes.title'), noteCount],
+            ] as const
+          ).map(([id, icon, label, n]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              data-testid={`tab-${id}`}
+              onClick={() => setTab(id)}
+              className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold tracking-wider text-fg-subtle uppercase aria-selected:bg-panel-raised aria-selected:text-fg"
+            >
+              <Icon name={icon} size={14} />
+              {label}
+              <span className="font-mono font-normal tracking-normal text-fg-subtle">{n}</span>
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
+          {tab === 'notes' ? (
+            <NotesList />
+          ) : objects.length === 0 ? (
+            <EmptyState>{t('objects.empty')}</EmptyState>
+          ) : (
+            <ul aria-label={t('objects.title')} data-testid="object-list" className="py-1">
+              {objects.map((object) => {
+                const selected = selection.objectIds.includes(object.id);
+                return (
+                  <li key={object.id} className="mx-1">
+                    <button
+                      type="button"
+                      aria-label={object.name}
+                      aria-pressed={selected}
+                      onClick={(e) => {
+                        const store = useSelectionStore.getState();
+                        if (e.shiftKey || e.ctrlKey || e.metaKey) store.toggleObject(object.id);
+                        else store.select({ objectIds: [object.id], stops: [] });
+                      }}
+                      className={[
+                        'flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-fg-muted',
+                        selected ? 'bg-accent-soft' : 'hover:bg-panel-raised',
+                      ].join(' ')}
+                    >
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm border" style={{ borderColor: object.fill }} />
+                      <span className="min-w-0 flex-1 truncate text-fg">{object.name}</span>
+                      <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                        {formatNumber(object.width)} × {formatNumber(object.height)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
 
       <ConnectionsPanel className="min-h-0 flex-1" />
     </aside>

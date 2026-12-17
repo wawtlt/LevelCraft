@@ -19,6 +19,8 @@ export function createProject(options: { name: string; newId?: IdGenerator }): P
     objects: [],
     connections: [],
     assets: [],
+    notes: [],
+    links: [],
   };
 }
 

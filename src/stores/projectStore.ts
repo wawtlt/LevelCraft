@@ -30,8 +30,30 @@ import {
   renameFloor,
   type FloorPosition,
 } from '@/core/model/floors';
+import {
+  addLink,
+  addNote,
+  changeLinkType,
+  duplicateNote,
+  reverseLink,
+  updateLink,
+  updateNote,
+  type LinkPatch,
+  type NotePatch,
+} from '@/core/model/notes';
 import { addObject, createId, createProject, DEFAULT_OBJECT_FILL } from '@/core/model/project';
-import type { Connection, ConnectionStop, Floor, MapObject, ObjectImage, PixelAsset, Project } from '@/core/model/schema';
+import type {
+  Connection,
+  ConnectionStop,
+  Floor,
+  Link,
+  LinkType,
+  MapObject,
+  Note,
+  ObjectImage,
+  PixelAsset,
+  Project,
+} from '@/core/model/schema';
 import { record, redo, undo, type History } from '@/features/history/history';
 
 interface ProjectState {
@@ -91,6 +113,15 @@ interface ProjectState {
   assignImage: (objectIds: readonly string[], assetId: string) => void;
   /** Places a new object showing the asset on the active floor. */
   addImageObject: (rect: CenterRect, asset: PixelAsset) => MapObject;
+
+  addNote: (note: Note) => void;
+  updateNote: (noteId: string, patch: NotePatch) => void;
+  /** Copies a note one grid cell down-right and returns the copy. */
+  duplicateNote: (noteId: string) => Note;
+  addLink: (link: Link) => void;
+  updateLink: (linkId: string, patch: LinkPatch) => void;
+  changeLinkType: (linkId: string, type: LinkType) => void;
+  reverseLink: (linkId: string) => void;
 }
 
 type DocumentState = Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'>;
@@ -220,6 +251,18 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     assignImage: (objectIds, assetId) => {
       if (objectIds.length > 0) commit(assignImage(get().project, objectIds, assetId));
     },
+    addNote: (note) => commit(addNote(get().project, note)),
+    updateNote: (noteId, patch) => commit(updateNote(get().project, noteId, patch)),
+    duplicateNote: (noteId) => {
+      const result = duplicateNote(get().project, noteId, { offset: get().project.grid.size });
+      commit(result.project);
+      return result.note;
+    },
+    addLink: (link) => commit(addLink(get().project, link)),
+    updateLink: (linkId, patch) => commit(updateLink(get().project, linkId, patch)),
+    changeLinkType: (linkId, type) => commit(changeLinkType(get().project, linkId, type)),
+    reverseLink: (linkId) => commit(reverseLink(get().project, linkId)),
+
     addImageObject: (rect, asset) => {
       const object: MapObject = {
         id: createId(),

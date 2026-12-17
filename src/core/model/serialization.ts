@@ -18,6 +18,12 @@ type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   /** v1 → v2: image library. Existing objects have no picture. */
   1: (doc) => ({ ...doc, assets: Array.isArray(doc.assets) ? doc.assets : [] }),
+  /** v2 → v3: notes and link lines. Nothing existing changes. */
+  2: (doc) => ({
+    ...doc,
+    notes: Array.isArray(doc.notes) ? doc.notes : [],
+    links: Array.isArray(doc.links) ? doc.links : [],
+  }),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -4,7 +4,9 @@ import { EMPTY_ITEMS } from '@/core/model/edit';
 import { addFloor } from '@/core/model/floors';
 import { addObject, createProject } from '@/core/model/project';
 import type { MapObject, Project } from '@/core/model/schema';
-import { hitTest, itemsInBounds, moveAnchor, resizeCursor, singleSelectedObject } from './hitTest';
+import { addLink, addNote, createLink, createNote } from '@/core/model/notes';
+import { layoutLinks } from '@/features/links/linkLayout';
+import { allItemsOnFloor, hitLinkable, hitTest, itemsInBounds, moveAnchor, resizeCursor, singleSelectedObject } from './hitTest';
 
 // Viewport: origin at screen (0, 0), 10 px per unit.
 const viewport = { offsetX: 0, offsetY: 0, scale: 10 };
@@ -96,10 +98,12 @@ describe('itemsInBounds', () => {
   it('selects intersecting objects and contained stops on the floor', () => {
     const { project, g } = setup();
     expect(itemsInBounds(project, g, { minX: 0, minY: 0, maxX: 3.5, maxY: 4.5 })).toEqual({
+      noteIds: [],
       objectIds: ['bottom'],
       stops: [],
     });
     expect(itemsInBounds(project, g, { minX: 5.5, minY: 4.5, maxX: 6.5, maxY: 5.5 })).toEqual({
+      noteIds: [],
       objectIds: ['bottom', 'top'],
       stops: [{ connectionId: 'st', index: 0 }],
     });
@@ -118,5 +122,64 @@ describe('moveAnchor / resizeCursor', () => {
     expect(resizeCursor('e', 90)).toBe('ns-resize');
     expect(resizeCursor('se', 0)).toBe('nwse-resize');
     expect(resizeCursor('ne', 0)).toBe('nesw-resize');
+  });
+});
+
+describe('notes and link lines', () => {
+  /** Note at (20, 5) 6×4 on the ground floor, linked to "bottom"; another link to the floor above. */
+  function annotated(withFar = true) {
+    const { project, g } = setup();
+    let next = addNote(project, createNote({ floorId: g, x: 20, y: 5, title: 'Memo', height: 4 }, () => 'n1'));
+    next = addLink(next, createLink({ kind: 'object', id: 'bottom' }, { kind: 'note', id: 'n1' }, 'relation', () => 'l1'));
+    if (withFar) next = addLink(next, createLink({ kind: 'note', id: 'n1' }, { kind: 'object', id: 'upstairs' }, 'relation', () => 'far'));
+    return { project: next, g };
+  }
+  const ctx = (project: Project, g: string, extra = {}) => ({ project, floorId: g, viewport, selection: EMPTY_ITEMS, ...extra });
+
+  it('hits notes, their fold toggle and resize handles of a selected note', () => {
+    const { project, g } = annotated();
+    expect(hitTest({ x: 200, y: 60 }, ctx(project, g))).toEqual({ type: 'note', noteId: 'n1' });
+    // Title bar, left square (note left = 17, top = 3).
+    expect(hitTest({ x: 173, y: 33 }, ctx(project, g))).toEqual({ type: 'noteToggle', noteId: 'n1' });
+    const selected = ctx(project, g, { selection: { objectIds: [], stops: [], noteIds: ['n1'] } });
+    expect(hitTest({ x: 230, y: 70 }, selected)).toEqual({ type: 'noteResize', noteId: 'n1', handle: 'se' });
+    // Hidden annotations are not hit.
+    expect(hitTest({ x: 200, y: 60 }, ctx(project, g, { annotations: false }))).toBeNull();
+  });
+
+  it('hits link lines between items and the far-end marker of links to other floors', () => {
+    const { project, g } = annotated(false);
+    // l1 runs from bottom's right edge (x = 7) to the note's left edge (x = 17) at y = 5.
+    expect(hitTest({ x: 120, y: 52 }, ctx(project, g))).toEqual({ type: 'link', linkId: 'l1' });
+    expect(hitTest({ x: 120, y: 62 }, ctx(project, g))).toBeNull();
+    // The link to "upstairs" on the floor above ends in a marker that leads there.
+    // (Without the stairs, whose stop sits on the same spot and would win.)
+    const annotatedFar = annotated();
+    const withFar = { ...annotatedFar, project: { ...annotatedFar.project, connections: [] } };
+    const far = layoutLinks(withFar.project, withFar.g).find((l) => l.link.id === 'far')!;
+    const marker = far.far!.at === 'to' ? far.end : far.start;
+    expect(hitTest({ x: marker.x * 10 + 1, y: marker.y * 10 }, ctx(withFar.project, withFar.g))).toMatchObject({
+      type: 'farEnd',
+      end: { kind: 'object', id: 'upstairs' },
+    });
+  });
+
+  it('the link tool picks objects and notes only', () => {
+    const { project, g } = annotated();
+    expect(hitLinkable({ x: 200, y: 60 }, ctx(project, g))).toEqual({ kind: 'note', id: 'n1' });
+    expect(hitLinkable({ x: 35, y: 50 }, ctx(project, g))).toEqual({ kind: 'object', id: 'bottom' });
+    expect(hitLinkable({ x: 120, y: 52 }, ctx(project, g))).toBeNull();
+  });
+
+  it('box selection and select-all include notes', () => {
+    const { project, g } = annotated();
+    expect(itemsInBounds(project, g, { minX: 18, minY: 4, maxX: 19, maxY: 6 }).noteIds).toEqual(['n1']);
+    expect(itemsInBounds(project, g, { minX: 18, minY: 4, maxX: 19, maxY: 6 }, false).noteIds).toEqual([]);
+    expect(allItemsOnFloor(project, g).noteIds).toEqual(['n1']);
+  });
+
+  it('notes move from their top-left corner', () => {
+    const { project } = annotated();
+    expect(moveAnchor(project, { type: 'note', noteId: 'n1' })).toEqual({ x: 17, y: 3 });
   });
 });

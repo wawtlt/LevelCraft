@@ -14,4 +14,8 @@ export const canvasTheme = {
   selection: '#4c8dff',
   handleFill: '#e4e7ec',
   marqueeFill: '#4c8dff1a',
+  /** Notes: opaque card behind the note's tint, title and body text. */
+  noteBackground: '#171b23',
+  noteText: '#e4e7ec',
+  noteBody: '#c3cad5',
 } as const;

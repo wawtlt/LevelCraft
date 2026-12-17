@@ -50,13 +50,18 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [grid, setGrid] = useState(true);
   // Starts with the canvas's view mode each time the dialog opens.
   const [view, setView] = useState<ViewMode>(() => useUiStore.getState().viewMode);
+  const hasAnnotations = project.notes.length + project.links.length > 0;
+  const [annotations, setAnnotations] = useState(true);
   useEffect(() => {
-    if (open) setView(useUiStore.getState().viewMode);
+    if (!open) return;
+    setView(useUiStore.getState().viewMode);
+    setAnnotations(useUiStore.getState().annotations !== 'hide');
   }, [open]);
+  const withAnnotations = hasAnnotations && annotations;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const bounds = useMemo(() => projectExportBounds(project), [project]);
+  const bounds = useMemo(() => projectExportBounds(project, undefined, { notes: withAnnotations }), [project, withAnnotations]);
   const size = exportPixelSize(bounds);
   const activeFloor = project.floors.find((f) => f.id === activeFloorId);
   const untitled = t('project.untitled');
@@ -74,7 +79,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           if (i > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
           const title = `${project.name || untitled} — ${floor.name}`;
           const images = view === 'shapes' ? {} : await blobDataUrls(floorImageBlobIds(project, floor.id));
-          const svg = renderFloorSvg(project, { floorId: floor.id, bounds, grid, title, view, images });
+          const svg = renderFloorSvg(project, {
+            floorId: floor.id,
+            bounds,
+            grid,
+            title,
+            view,
+            images,
+            annotations: withAnnotations,
+            linkTypeLabel: (link) => t(`linkTypes.${link.type}`),
+          });
           const base = exportFileName(project.name, floor.name, untitled);
           if (format === 'svg') downloadText(svg, `${base}.svg`, 'image/svg+xml');
           else downloadBlob(await svgToPng(svg, size.width, size.height, scale), `${base}.png`);
@@ -149,6 +163,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 ))}
               </div>
             </Group>
+          )}
+          {hasAnnotations && (
+            <label className="mb-1.5 flex items-center gap-2 text-xs text-fg">
+              <input
+                type="checkbox"
+                checked={annotations}
+                onChange={(e) => setAnnotations(e.target.checked)}
+                className="accent-accent"
+              />
+              {t('exportDialog.annotations')}
+            </label>
           )}
           <label className="mb-3 flex items-center gap-2 text-xs text-fg">
             <input type="checkbox" checked={grid} onChange={(e) => setGrid(e.target.checked)} className="accent-accent" />

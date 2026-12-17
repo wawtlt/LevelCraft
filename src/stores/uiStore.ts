@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 
-export type ToolId = 'select' | 'pan' | 'rect' | 'connect';
+export type ToolId = 'select' | 'pan' | 'rect' | 'connect' | 'note' | 'link';
+
+/**
+ * Notes and link lines: show (normal), focus (objects faded so the design notes stand out),
+ * hide (map only). UI only, remembered.
+ */
+export const ANNOTATION_MODES = ['show', 'focus', 'hide'] as const;
+export type AnnotationMode = (typeof ANNOTATION_MODES)[number];
+const ANNOTATION_KEY = 'levelcraft.annotations';
 
 /**
  * How objects are drawn. Only the look changes: positions and sizes are the same in every mode.
@@ -11,6 +19,24 @@ export const VIEW_MODES = ['shapes', 'pixel', 'combined'] as const;
 export type ViewMode = (typeof VIEW_MODES)[number];
 
 const VIEW_MODE_KEY = 'levelcraft.viewMode';
+
+function stored<T extends string>(key: string, values: readonly T[], fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const value = localStorage.getItem(key);
+    return (values as readonly string[]).includes(value ?? '') ? (value as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage disabled: the choice just isn't remembered.
+  }
+}
 
 function storedViewMode(): ViewMode {
   // Outside a browser (unit tests) there is nothing remembered.
@@ -31,6 +57,8 @@ interface UiState {
   spacePan: boolean;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  annotations: AnnotationMode;
+  setAnnotations: (mode: AnnotationMode) => void;
   setActiveTool: (tool: ToolId) => void;
   toggleGrid: () => void;
   toggleSnap: () => void;
@@ -51,6 +79,11 @@ export const useUiStore = create<UiState>()((set) => ({
       // Storage disabled: the mode just isn't remembered.
     }
     set({ viewMode });
+  },
+  annotations: stored(ANNOTATION_KEY, ANNOTATION_MODES, 'show'),
+  setAnnotations: (annotations) => {
+    remember(ANNOTATION_KEY, annotations);
+    set({ annotations });
   },
   setActiveTool: (activeTool) => set({ activeTool }),
   toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),

@@ -80,9 +80,17 @@ export function NumberField({ label, testId, value, onCommit }: FieldProps & { v
   );
 }
 
-export function TextField({ label, testId, value, onCommit }: FieldProps & { value: string; onCommit: (value: string) => void }) {
+export function TextField({
+  label,
+  testId,
+  value,
+  onCommit,
+  allowEmpty = false,
+  placeholder,
+  list,
+}: FieldProps & { value: string; onCommit: (value: string) => void; allowEmpty?: boolean; placeholder?: string; list?: string }) {
   const draft = useDraft(value, (text) => {
-    if (text.trim() === '') throw new Error('empty');
+    if (text.trim() === '' && !allowEmpty) throw new Error('empty');
     onCommit(text.trim());
   });
   return (
@@ -90,12 +98,90 @@ export function TextField({ label, testId, value, onCommit }: FieldProps & { val
       type="text"
       aria-label={label}
       data-testid={testId}
+      placeholder={placeholder}
+      list={list}
       className={INPUT}
       value={draft.value}
       onChange={(e) => draft.onChange(e.target.value)}
       onKeyDown={draft.onKeyDown}
       onBlur={draft.onBlur}
     />
+  );
+}
+
+/**
+ * Multi-line text that commits on blur (Enter makes a new line; Ctrl+Enter commits, Escape
+ * restores the stored text).
+ */
+export function TextAreaField({
+  label,
+  testId,
+  value,
+  onCommit,
+  rows = 5,
+}: FieldProps & { value: string; onCommit: (value: string) => void; rows?: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const skipBlur = useRef(false);
+  const apply = () => {
+    if (draft !== null && draft !== value) onCommit(draft);
+    setDraft(null);
+  };
+  return (
+    <textarea
+      aria-label={label}
+      data-testid={testId}
+      rows={rows}
+      className={`${INPUT} h-auto resize-y py-1.5 leading-relaxed`}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          apply();
+        } else if (e.key === 'Escape') {
+          skipBlur.current = true;
+          setDraft(null);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (skipBlur.current) skipBlur.current = false;
+        else apply();
+      }}
+    />
+  );
+}
+
+/** Row of color swatches (presets) next to the free color picker. */
+export function SwatchField({
+  label,
+  value,
+  colors,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  colors: readonly string[];
+  onCommit: (value: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+        {colors.map((color) => (
+          <button
+            key={color}
+            type="button"
+            aria-label={color}
+            aria-pressed={color.toLowerCase() === value.toLowerCase()}
+            title={color}
+            onClick={() => onCommit(color)}
+            className="h-5 w-5 rounded-full border border-line aria-pressed:ring-2 aria-pressed:ring-accent"
+            style={{ backgroundColor: color }}
+          />
+        ))}
+      </div>
+      <ColorField label={label} value={value} onCommit={onCommit} />
+    </div>
   );
 }
 

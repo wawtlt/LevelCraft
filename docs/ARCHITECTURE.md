@@ -35,11 +35,12 @@ the DOM, so it can be reused by CLI tools or engine-specific exporters later.
 Validated with Zod; `parseProject()` is the entry point for any untrusted data.
 Every breaking change bumps `schemaVersion` and adds a migration
 (`core/model/serialization.ts`, with tests). Versions: 1 = v0.1.0; 2 = image library
-(`assets`, optional `objects[].image`; v1 files get `assets: []`).
+(`assets`, optional `objects[].image`; v1 files get `assets: []`); 3 = notes and link
+lines (`notes`, `links`; older files get empty lists).
 
 ```ts
 {
-  schemaVersion: 2,
+  schemaVersion: 3,
   id: string,
   name: string,                       // "" = untitled (UI shows a localized label)
   grid: { size: number },             // map units per cell
@@ -80,13 +81,29 @@ Every breaking change bumps `schemaVersion` and adds a migration
     stops: Array<{ floorId; x; y }>;  // ≥ 2; floors by id; map units, fractions allowed
     properties: Record<string, unknown>;
   }>,
+  notes: Array<{                      // design notes on the map (Phase 8)
+    id; floorId;
+    x; y; width; height;              // CENTER + size, map units (like objects, no rotation)
+    title; body; color; category;     // category "" = none
+    collapsed: boolean;               // folded: only the title bar is drawn / hit
+  }>,
+  links: Array<{                      // link lines between items (Phase 8)
+    id;
+    from: { kind: 'object' | 'note'; id };
+    to:   { kind: 'object' | 'note'; id };   // may be on another floor
+    type: 'relation' | 'trigger' | 'dependency' | 'route' | 'custom';
+    label; description; color;
+    style: 'solid' | 'dashed' | 'dotted';
+    arrow: boolean;                   // arrow head at `to`
+  }>,
 }
 ```
 
 Cross-reference rules checked by the schema: unique floor ids and levels, at most one
 roof on the top level, unique object ids, every object's `floorId` exists, unique
 connection ids, every connection satisfies its kind's rules (below), unique asset ids and
-every object picture refers to an existing asset.
+every object picture refers to an existing asset, unique note ids (also against object
+ids), every note's floor exists, unique link ids, both ends of every link exist and differ.
 
 ## Floors (Phase 2, `core/model/floors.ts`)
 
@@ -198,11 +215,40 @@ every object picture refers to an existing asset.
   do not run.
 - **Pixel art** stays crisp when zoomed (`pixelated`, on by default for images ≤ 256 px).
 
+## Notes and link lines (Phase 8)
+
+- **Separate from connections.** `connections` are walkable paths between floors (stairs,
+  elevators…) with their own rules; `links` are design annotations ("this switch opens
+  that door") between any two objects or notes. Both stay in the document side by side.
+- **Links refer to ids, never to positions.** Ends are `{kind, id}`, so lines follow
+  their items when they move, resize, fold or change floor, and are re-laid out on every
+  render (`features/links/linkLayout.ts`, edge-to-edge segments from
+  `core/geometry/linkGeometry.ts`).
+- **Referential integrity** (`core/model/notes.ts` `dropDanglingLinks`): deleting an
+  object, a note or a floor removes the links that would dangle, in the same undo step.
+  Duplicating a floor copies its notes and the links between copied items.
+- **Links to other floors** are drawn from the item on the active floor towards the
+  other item's position, dimmed, ending in a marker labelled "name (floor)"; clicking the
+  marker (or an end in the properties panel / item link list) switches floor, selects the
+  item and centers it (`features/links/focus.ts`).
+- **Readability**: lines shorter than 70 px have no label; when something is selected,
+  unrelated links fade; *focus* view fades the map to 35 % and *hidden* removes notes
+  and links from the canvas and hit testing (toolbar eye button; remembered).
+- **Link type defaults** (`LINK_TYPE_DEFAULTS`): each type comes with a color, line style
+  and arrow; changing the type replaces only the properties still at the old type's
+  default, so customised colors stay.
+- **Export**: SVG / PNG draw notes (wrapped text) and links when "Include notes and link
+  lines" is on; JSON always carries them.
+
 ## Interaction
 
 | Input | Action |
 | --- | --- |
-| V / H / R / C | Select / Pan / Rectangle / Connection tool |
+| V / H / R / C / N / L | Select / Pan / Rectangle / Connection / Note / Link line tool |
+| Note tool: click / drag | Place a default-size note at the click / a note of the dragged size |
+| Link tool: drag from an item onto another, or click both | Create a link line (Esc cancels) |
+| Select tool: click a note's ▾ | Fold / unfold the note |
+| Select tool: click a link line / its far-end marker | Select the link / jump to the item on the other floor |
 | Select tool: click / Shift+click | Select / add or remove from the selection |
 | Select tool: drag an item | Move the selection (snap: whole cells; Alt: free) |
 | Select tool: drag empty space | Box selection (Shift: add) |
@@ -245,6 +291,11 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   assign to selection, place on the map), per-object picture (fit, offset, scale,
   rotation, opacity, clip), shapes / pixel / combined view, pictures in SVG / PNG export
   and embedded in JSON files, schema v2 with migration.
+- Phase 8: notes (place, edit title / body / color / category, fold, move, resize,
+  duplicate, delete, list per floor or all floors with a category filter), link lines
+  between objects and notes on any floors (5 types, label, description, color, style,
+  arrow, reverse), focus on click, show / focus / hide toggle, notes and links in SVG /
+  PNG export, schema v3 with migration.
 - Not yet: copy / paste / duplicate of objects, editing several objects' properties at
   once, moving objects to another floor; syncing the same project open in two tabs (the
   last save wins).
@@ -278,7 +329,7 @@ Added on top of the finished Phases 0–6 (nothing earlier is redone):
 8. Notes and links: notes as their own document data (title, body, color, category,
    collapsed, size), link lines between objects and notes (relation, trigger,
    dependency, route, custom; description, color, style, arrow), focus on click, undo.
-   Kept apart from the existing inter-floor `connections`. Schema v3.
+   Kept apart from the existing inter-floor `connections`. Schema v3 — **done (unreleased)**.
 9. More languages: zh-CN, zh-TW, ko, es, fr, de, pt, ru in addition to en / ja; settings
    dialog, remembered choice, fallback to English, key-completeness test for every locale,
    locale-aware number / date formatting. Translations need native-speaker review.

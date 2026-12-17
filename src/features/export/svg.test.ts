@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addConnection } from '@/core/model/connections';
 import { addFloor } from '@/core/model/floors';
 import { addAsset, setObjectImage } from '@/core/model/assets';
+import { addLink, addNote, createLink, createNote } from '@/core/model/notes';
 import { addObject, createProject } from '@/core/model/project';
 import type { Project } from '@/core/model/schema';
 import { escapeXml, exportFileName, exportPixelSize, floorImageBlobIds, num, projectExportBounds, renderFloorSvg } from './svg';
@@ -176,5 +177,56 @@ describe('pictures in SVG export', () => {
   it('lists the blobs a floor needs', () => {
     const project = pictured();
     expect(floorImageBlobIds(project, project.objects[0]!.floorId)).toEqual(['blob-1']);
+  });
+});
+
+describe('notes and link lines in SVG export', () => {
+  const annotated = () => {
+    const { project, g, f2 } = sample();
+    let next = addNote(project, createNote({ floorId: g, x: 10, y: 2, title: 'Camera <gimmick>', body: 'Line one\nLine two', category: 'Spec' }, () => 'n1'));
+    next = addNote(next, createNote({ floorId: f2, x: 0, y: 0, title: 'Upstairs' }, () => 'n2'));
+    next = addLink(next, { ...createLink({ kind: 'object', id: 'hall' }, { kind: 'note', id: 'n1' }, 'trigger', () => 'l1'), description: 'Alarm' });
+    next = addLink(next, createLink({ kind: 'note', id: 'n1' }, { kind: 'note', id: 'n2' }, 'relation', () => 'l2'));
+    return { project: next, g };
+  };
+  const render = (annotations: boolean) => {
+    const { project, g } = annotated();
+    return renderFloorSvg(project, {
+      floorId: g,
+      bounds: projectExportBounds(project, undefined, { notes: annotations }),
+      grid: false,
+      title: '',
+      annotations,
+      linkTypeLabel: (link) => `type:${link.type}`,
+    });
+  };
+
+  it('draws notes with escaped text, wrapped body and data attributes', () => {
+    const svg = render(true);
+    expect(svg).toContain('data-note-id="n1"');
+    expect(svg).toContain('Camera &lt;gimmick&gt;');
+    expect(svg).toContain('>Spec</text>');
+    expect(svg.match(/<tspan /g)).toHaveLength(2);
+    // Only the notes of the exported floor.
+    expect(svg).not.toContain('data-note-id="n2"');
+  });
+
+  it('draws link lines with arrows, labels, descriptions and far ends', () => {
+    const svg = render(true);
+    expect(svg).toContain('data-link-id="l1" data-type="trigger" data-from="object:hall" data-to="note:n1"');
+    expect(svg).toContain('marker-end="url(#lc-arrow-1)"');
+    expect(svg).toContain('<desc>Alarm</desc>');
+    expect(svg).toContain('type:trigger');
+    // l2 goes to the floor above: dimmed, with a named far end.
+    expect(svg).toMatch(/data-link-id="l2"[^>]*opacity="0.65"/);
+    expect(svg).toContain('Upstairs (');
+  });
+
+  it('leaves notes and links out unless asked, and frames notes only when included', () => {
+    const svg = render(false);
+    expect(svg).not.toContain('data-note-id');
+    expect(svg).not.toContain('data-link-id');
+    const { project } = annotated();
+    expect(projectExportBounds(project, 0, { notes: true }).maxX).toBeGreaterThan(projectExportBounds(project, 0).maxX);
   });
 });

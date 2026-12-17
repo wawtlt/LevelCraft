@@ -6,7 +6,8 @@ test('renders the editor layout', async ({ page }) => {
   await expect(page.getByRole('banner')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Floors' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Floors' }).getByRole('button', { name: '1F' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Objects' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Objects/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /Notes/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Properties' })).toBeVisible();
   // One <canvas> per Konva layer (grid + world).
   await expect(page.getByTestId('map-canvas').locator('canvas').first()).toBeVisible();

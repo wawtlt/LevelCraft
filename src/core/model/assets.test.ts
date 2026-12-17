@@ -12,7 +12,7 @@ import {
 } from './assets';
 import { duplicateFloor } from './floors';
 import { addObject, createProject } from './project';
-import { parseProject, type PixelAsset, type Project } from './schema';
+import { parseProject, SCHEMA_VERSION, type PixelAsset, type Project } from './schema';
 import {
   deserializeProject,
   deserializeProjectFile,
@@ -146,7 +146,7 @@ describe('migration v1 → v2', () => {
     const result = loadProjectData(v1);
     expect(result).toMatchObject({ ok: true, migratedFrom: 1 });
     if (result.ok) {
-      expect(result.project.schemaVersion).toBe(2);
+      expect(result.project.schemaVersion).toBe(SCHEMA_VERSION);
       expect(result.project.assets).toEqual([]);
       expect(result.project.objects[0]).toEqual(v1.objects[0]);
     }

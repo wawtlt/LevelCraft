@@ -19,8 +19,23 @@ format may still change; every change comes with an automatic migration.
 - Every change is undoable and saved automatically; image bytes are stored apart from the
   document in the browser.
 
+### Notes and link lines
+
+- Notes on the map for gimmick design: title, body, color, category, fold; move, resize,
+  duplicate and delete like objects. Note tool (N).
+- Link lines between objects and notes, also across floors: relation, trigger,
+  dependency, route and custom types, each with its own default look; label, description,
+  color, solid / dashed / dotted line, arrow, reverse. Link tool (L) or "Link to…" in the
+  properties panel.
+- Clicking an end of a link jumps to that item (switching floor if needed); links follow
+  their items and are removed together with them (undo brings both back).
+- Notes tab with this floor / all floors and a category filter.
+- Show / focus (map faded) / hide notes and link lines; optional in SVG / PNG export.
+
 ### Files
 
+- Project file format version 3 (`notes`, `links`). Older files are migrated
+  automatically.
 - Project file format version 2 (`assets`, optional `objects[].image`). Version 1 files
   are migrated automatically when opened or imported.
 

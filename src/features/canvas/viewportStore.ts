@@ -22,6 +22,8 @@ interface ViewportState {
   zoomAt: (anchor: Point, nextScale: number) => void;
   zoomStep: (direction: 1 | -1) => void;
   resetView: () => void;
+  /** Pans (keeping the zoom) so that a world point is in the middle of the canvas. */
+  centerOn: (world: Point) => void;
 }
 
 /** UI-only view state. Not part of the project document. */
@@ -41,4 +43,12 @@ export const useViewportStore = create<ViewportState>()((set, get) => ({
     set({ viewport: zoomAt(viewport, anchor, viewport.scale * factor) });
   },
   resetView: () => set({ viewport: DEFAULT_VIEWPORT }),
+  centerOn: (world) =>
+    set(({ viewport, canvasSize }) => ({
+      viewport: {
+        ...viewport,
+        offsetX: canvasSize.width / 2 - world.x * viewport.scale,
+        offsetY: canvasSize.height / 2 - world.y * viewport.scale,
+      },
+    })),
 }));

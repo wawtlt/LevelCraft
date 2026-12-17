@@ -1,8 +1,21 @@
 import { imageRectInBox } from '@/core/geometry/imageFit';
+import { textWidthEm, wrapText } from '@/core/geometry/linkGeometry';
+import { NOTE_TITLE_HEIGHT, noteRect } from '@/core/model/notes';
 import { clean, rectBounds, type Bounds } from '@/core/geometry/transform';
 import { stopsOnFloor } from '@/core/model/connections';
 import { objectsOnFloor } from '@/core/model/project';
-import type { MapObject, Project } from '@/core/model/schema';
+import type { Link, MapObject, Note, Project } from '@/core/model/schema';
+import { layoutLinks } from '@/features/links/linkLayout';
+import { LINE_DASH, LINK_LABEL_FONT, MIN_LABELED_LENGTH } from '@/features/links/linkStyle';
+import {
+  categoryWidth,
+  NOTE_BODY_FONT,
+  NOTE_BODY_LINE_HEIGHT,
+  NOTE_CATEGORY_FONT,
+  NOTE_PADDING,
+  NOTE_RADIUS,
+  NOTE_TITLE_FONT,
+} from '@/features/notes/noteStyle';
 import type { ViewMode } from '@/stores/uiStore';
 import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
 import { stopLabel } from '@/features/connections/labels';
@@ -35,6 +48,55 @@ export interface SvgExportOptions {
   view?: ViewMode;
   /** Image data URLs by blob id (objects whose picture is missing here fall back to shapes). */
   images?: Readonly<Record<string, string>>;
+  /** Draw notes and link lines (default false). */
+  annotations?: boolean;
+  /** Text on a link line when it has no label of its own (localized type name). */
+  linkTypeLabel?: (link: Link) => string;
+}
+
+/** Cuts text to fit `maxEm` (estimated), adding an ellipsis. */
+function fitText(text: string, maxEm: number): string {
+  if (textWidthEm(text) <= maxEm) return text;
+  let out = '';
+  for (const ch of text) {
+    if (textWidthEm(`${out}${ch}…`) > maxEm) break;
+    out += ch;
+  }
+  return `${out}…`;
+}
+
+function noteSvg(note: Note, stroke: string): string {
+  const rect = noteRect(note);
+  const left = note.x - note.width / 2;
+  const top = note.y - note.height / 2;
+  const bar = Math.min(NOTE_TITLE_HEIGHT, rect.height);
+  const catWidth = categoryWidth(note);
+  const titleX = NOTE_TITLE_HEIGHT * 0.8;
+  const titleEm = (note.width - titleX - NOTE_PADDING - catWidth) / NOTE_TITLE_FONT;
+  const parts = [
+    `<rect width="${num(note.width)}" height="${num(rect.height)}" rx="${NOTE_RADIUS}" fill="${canvasTheme.noteBackground}"/>`,
+    `<rect width="${num(note.width)}" height="${num(rect.height)}" rx="${NOTE_RADIUS}" fill="${note.color}" fill-opacity="0.1" stroke="${note.color}" stroke-width="${stroke}"/>`,
+    `<rect width="${num(note.width)}" height="${num(bar)}" rx="${NOTE_RADIUS}" fill="${note.color}" fill-opacity="0.32"/>`,
+    `<text x="${num(titleX)}" y="${num(bar / 2)}" font-size="${NOTE_TITLE_FONT}" font-weight="bold" dominant-baseline="central" fill="${canvasTheme.noteText}">${escapeXml(fitText(note.title, titleEm))}</text>`,
+  ];
+  if (catWidth > 0) {
+    parts.push(
+      `<text x="${num(note.width - NOTE_PADDING)}" y="${num(bar / 2)}" font-size="${NOTE_CATEGORY_FONT}" text-anchor="end" dominant-baseline="central" fill="${note.color}">${escapeXml(fitText(note.category, catWidth / NOTE_CATEGORY_FONT))}</text>`,
+    );
+  }
+  if (!note.collapsed && note.body !== '') {
+    const lineHeight = NOTE_BODY_FONT * NOTE_BODY_LINE_HEIGHT;
+    const maxLines = Math.max(0, Math.floor((rect.height - bar - NOTE_PADDING * 2) / lineHeight));
+    const lines = wrapText(note.body, (note.width - NOTE_PADDING * 2) / NOTE_BODY_FONT);
+    const shown = lines.slice(0, maxLines);
+    if (lines.length > maxLines && shown.length > 0) shown[shown.length - 1] = `${shown[shown.length - 1]}…`;
+    const tspans = shown
+      .map((line, i) => `<tspan x="${NOTE_PADDING}" y="${num(bar + NOTE_PADDING + i * lineHeight)}">${escapeXml(line)}</tspan>`)
+      .join('');
+    parts.push(`<text font-size="${NOTE_BODY_FONT}" dominant-baseline="hanging" fill="${canvasTheme.noteBody}">${tspans}</text>`);
+  }
+  const attrs = `data-note-id="${escapeXml(note.id)}" data-title="${escapeXml(note.title)}" data-category="${escapeXml(note.category)}"`;
+  return `<g ${attrs} transform="translate(${num(left)} ${num(top)})"><title>${escapeXml(note.title)}</title>${parts.join('')}</g>`;
 }
 
 /** Blob ids of the pictures a floor export needs. */
@@ -69,11 +131,12 @@ export function escapeXml(text: string): string {
  * One frame for all floors: the bounds of everything in the project plus padding, expanded
  * outwards to whole grid cells. Exporting every floor with it gives images that overlay exactly.
  */
-export function projectExportBounds(project: Project, padding = EXPORT_PADDING): Bounds {
+export function projectExportBounds(project: Project, padding = EXPORT_PADDING, options: { notes?: boolean } = {}): Bounds {
   const xs: number[] = [];
   const ys: number[] = [];
-  for (const object of project.objects) {
-    const b = rectBounds(object);
+  const rects = [...project.objects, ...(options.notes ? project.notes.map(noteRect) : [])];
+  for (const rect of rects) {
+    const b = rectBounds(rect);
     xs.push(b.minX, b.maxX);
     ys.push(b.minY, b.maxY);
   }
@@ -194,6 +257,54 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     );
   });
 
+  let annotations = '';
+  if (options.annotations) {
+    const floorNames = new Map(project.floors.map((f) => [f.id, f.name]));
+    const arrows = new Map<string, string>();
+    const arrowFor = (color: string) => {
+      let id = arrows.get(color);
+      if (!id) {
+        id = `lc-arrow-${arrows.size + 1}`;
+        arrows.set(color, id);
+        defs.push(
+          `<marker id="${id}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">` +
+            `<path d="M0 0L10 5L0 10z" fill="${color}"/></marker>`,
+        );
+      }
+      return id;
+    };
+    const fontSize = LINK_LABEL_FONT / px;
+    const lines = layoutLinks(project, floor.id).map(({ link, start, end, far }) => {
+      const dash = LINE_DASH[link.style];
+      const length = Math.hypot(end.x - start.x, end.y - start.y) * px;
+      const label = link.label || options.linkTypeLabel?.(link) || link.type;
+      const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+      const labelWidth = (textWidthEm(label) * LINK_LABEL_FONT + 8) / px;
+      const parts = [
+        `<line x1="${num(start.x)}" y1="${num(start.y)}" x2="${num(end.x)}" y2="${num(end.y)}" stroke="${link.color}" stroke-width="${stroke}"` +
+          `${dash ? ` stroke-dasharray="${dash.map((d) => num(d / px)).join(' ')}"` : ''}${link.arrow ? ` marker-end="url(#${arrowFor(link.color)})"` : ''}/>`,
+      ];
+      if (length >= MIN_LABELED_LENGTH) {
+        parts.push(
+          `<rect x="${num(mid.x - labelWidth / 2)}" y="${num(mid.y - (fontSize + 6 / px) / 2)}" width="${num(labelWidth)}" height="${num(fontSize + 6 / px)}" rx="${num(4 / px)}" fill="${canvasTheme.background}" stroke="${link.color}" stroke-width="${num(1 / px)}"/>`,
+          `<text x="${num(mid.x)}" y="${num(mid.y)}" font-size="${num(fontSize)}" text-anchor="middle" dominant-baseline="central" fill="${link.color}">${escapeXml(label)}</text>`,
+        );
+      }
+      if (far) {
+        const p = far.at === 'to' ? end : start;
+        parts.push(
+          `<circle cx="${num(p.x)}" cy="${num(p.y)}" r="${num(5 / px)}" fill="${canvasTheme.background}" stroke="${link.color}" stroke-width="${stroke}"/>`,
+          `<text x="${num(p.x + 9 / px)}" y="${num(p.y)}" font-size="${num(fontSize)}" dominant-baseline="central" fill="${link.color}">${escapeXml(`${far.info.name} (${floorNames.get(far.info.floorId) ?? ''})`)}</text>`,
+        );
+      }
+      const attrs = `data-link-id="${escapeXml(link.id)}" data-type="${link.type}" data-from="${escapeXml(`${link.from.kind}:${link.from.id}`)}" data-to="${escapeXml(`${link.to.kind}:${link.to.id}`)}"`;
+      const description = link.description ? `<desc>${escapeXml(link.description)}</desc>` : '';
+      return `<g ${attrs}${far ? ' opacity="0.65"' : ''}><title>${escapeXml(label)}</title>${description}${parts.join('')}</g>`;
+    });
+    const notes = project.notes.filter((n) => n.floorId === floor.id).map((n) => noteSvg(n, stroke));
+    annotations = `<g id="links">${lines.join('')}</g><g id="notes">${notes.join('')}</g>`;
+  }
+
   const links = project.connections
     .filter((c) => c.stops.length === 2 && c.stops.every((s) => s.floorId === floor.id))
     .map((c) => {
@@ -229,6 +340,7 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     options.grid ? gridLines(project, b, px) : '',
     `<g id="objects">${objects.join('')}</g>`,
     `<g id="connections">${links.join('')}${markers.join('')}</g>`,
+    annotations,
     title,
     `</svg>`,
     '',

@@ -108,7 +108,7 @@ agents) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing things.
 | 5 | Local save, JSON import/export, PNG/SVG export | Done |
 | 6 | Test hardening, release preparation | Done |
 | 7 | Pixel images: image library, pictures on objects, shapes / pixel / combined view | Done (unreleased) |
-| 8 | Notes, link lines and gimmick design | Planned |
+| 8 | Notes, link lines and gimmick design | Done (unreleased) |
 | 9 | More UI languages (zh-CN, zh-TW, ko, es, fr, de, pt, ru) | Planned |
 | 10 | Co-editing on the local network (host + share key) | Planned |
 

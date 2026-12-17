@@ -2,15 +2,28 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Circle, Group, Layer, Line, Rect, Stage } from 'react-konva';
 import type { CenterRect } from '@/core/geometry/types';
+import { linkIdsOf, noteIdsOf } from '@/core/model/edit';
+import { createLink, createNote, DEFAULT_NOTE_SIZE } from '@/core/model/notes';
 import { objectsOnFloor } from '@/core/model/project';
-import type { MapObject } from '@/core/model/schema';
+import type { Link, LinkEnd, MapObject } from '@/core/model/schema';
+import { layoutLinks, linkTouches } from '@/features/links/linkLayout';
+import { LinkLines } from '@/features/links/LinkLines';
+import { NoteShape } from '@/features/notes/NoteShape';
+import { focusField } from '@/lib/focusField';
 import { imageEntry, useImageCacheVersion } from '@/features/assets/imageStore';
 import { ObjectPicture } from '@/features/assets/ObjectPicture';
 import { ConnectionMarkers } from '@/features/connections/ConnectionMarkers';
 import { ConnectionToolBar } from '@/features/connections/ConnectionToolBar';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
 import { nextObjectName } from '@/features/objects/naming';
-import { HANDLE_SIZE, singleSelectedObject, transformHandles } from '@/features/selection/hitTest';
+import {
+  HANDLE_SIZE,
+  noteHandles,
+  notesOnFloor,
+  singleSelectedNote,
+  singleSelectedObject,
+  transformHandles,
+} from '@/features/selection/hitTest';
 import { isStopSelected, useSelectionStore } from '@/features/selection/selectionStore';
 import { useElementSize } from '@/hooks/useElementSize';
 import { withAlpha } from '@/lib/format';
@@ -49,6 +62,7 @@ export function MapCanvas() {
   const showGrid = useUiStore((s) => s.showGrid);
   const activeTool = useUiStore((s) => s.activeTool);
   const viewMode = useUiStore((s) => s.viewMode);
+  const annotations = useUiStore((s) => s.annotations);
   // Re-render when a picture finished loading.
   useImageCacheVersion();
   const project = useProjectStore((s) => s.project);
@@ -67,11 +81,49 @@ export function MapCanvas() {
         addRect(rect, nextObjectName(t('objectKinds.rect'), names));
       },
       onPlacePoint: (point) => useConnectionToolStore.getState().placeStop(point),
+      onPlaceNote: (rect, at) => {
+        const store = useProjectStore.getState();
+        // A click (or a tiny drag) makes a default-size note with its corner at the click.
+        const area =
+          rect && rect.width >= 1 && rect.height >= 1
+            ? rect
+            : { ...DEFAULT_NOTE_SIZE, x: at.x + DEFAULT_NOTE_SIZE.width / 2, y: at.y + DEFAULT_NOTE_SIZE.height / 2 };
+        const title = nextObjectName(t('notes.defaultTitle'), store.project.notes.map((n) => n.title));
+        const note = createNote({ floorId: store.activeFloorId, title, ...area });
+        store.addNote(note);
+        if (useUiStore.getState().annotations === 'hide') useUiStore.getState().setAnnotations('show');
+        useUiStore.getState().setActiveTool('select');
+        useSelectionStore.getState().select({ objectIds: [], stops: [], noteIds: [note.id] });
+        focusField('prop-note-title');
+      },
+      onCreateLink: (from: LinkEnd, to: LinkEnd) => {
+        const link = createLink(from, to);
+        useProjectStore.getState().addLink(link);
+        if (useUiStore.getState().annotations === 'hide') useUiStore.getState().setAnnotations('show');
+        useSelectionStore.getState().select({ objectIds: [], stops: [], linkIds: [link.id] });
+      },
     }),
     [addRect, t],
   );
 
-  const { draft, marquee, cursor, handlers } = useCanvasInteraction(containerRef, actions);
+  const { draft, linkDraft, marquee, cursor, handlers } = useCanvasInteraction(containerRef, actions);
+  const showAnnotations = annotations !== 'hide';
+  const notes = useMemo(() => notesOnFloor(project, activeFloorId), [project, activeFloorId]);
+  const linkLayouts = useMemo(() => layoutLinks(project, activeFloorId), [project, activeFloorId]);
+  const selectedNoteIds = new Set(noteIdsOf(selection));
+  const selectedLinkIds = new Set(linkIdsOf(selection));
+  // With a selection, its links stay strong and the rest fade.
+  const highlighted =
+    selection.objectIds.length + selectedNoteIds.size + selectedLinkIds.size === 0
+      ? null
+      : new Set(
+          project.links
+            .filter((l) => selectedLinkIds.has(l.id) || linkTouches(l, new Set(selection.objectIds), selectedNoteIds))
+            .map((l) => l.id),
+        );
+  const floorNames = useMemo(() => new Map(project.floors.map((f) => [f.id, f.name])), [project.floors]);
+  const singleNote = showAnnotations && activeTool === 'select' ? singleSelectedNote(project, selection) : null;
+  const noteHandlePoints = singleNote && !singleNote.collapsed ? noteHandles(singleNote, viewport) : [];
 
   const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
   const assetById = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
@@ -147,6 +199,7 @@ export function MapCanvas() {
             scaleX={viewport.scale}
             scaleY={viewport.scale}
           >
+            <Group opacity={annotations === 'focus' ? 0.35 : 1} listening={false}>
             {objects.map((object) => {
               const picture = pictureOf(object);
               // Pixel view shows only the picture; objects without one keep their shape so
@@ -170,6 +223,8 @@ export function MapCanvas() {
                 </Group>
               );
             })}
+            </Group>
+            {showAnnotations && notes.map((note) => <NoteShape key={note.id} note={note} selected={selectedNoteIds.has(note.id)} />)}
             {selectedObjects.map((object) => (
               <Rect
                 key={`sel-${object.id}`}
@@ -192,6 +247,21 @@ export function MapCanvas() {
               />
             )}
           </Layer>
+
+          {showAnnotations && (
+            <Layer listening={false}>
+              <LinkLines
+                project={project}
+                layouts={linkLayouts}
+                viewport={viewport}
+                selected={selectedLinkIds}
+                highlighted={highlighted}
+                typeLabel={(link: Link) => t(`linkTypes.${link.type}`)}
+                floorName={(floorId) => floorNames.get(floorId) ?? ''}
+                draft={linkDraft}
+              />
+            </Layer>
+          )}
 
           {/* Screen-space overlay: connection markers keep their size at any zoom. */}
           <Layer listening={false}>
@@ -231,6 +301,18 @@ export function MapCanvas() {
                 ))}
               </>
             )}
+            {noteHandlePoints.map(({ handle, point }) => (
+              <Rect
+                key={`note-${handle}`}
+                x={Math.round(point.x) - HANDLE_SIZE}
+                y={Math.round(point.y) - HANDLE_SIZE}
+                width={HANDLE_SIZE * 2}
+                height={HANDLE_SIZE * 2}
+                fill={canvasTheme.handleFill}
+                stroke={canvasTheme.selection}
+                strokeWidth={1.5}
+              />
+            ))}
             {marquee && (
               <Rect
                 {...marquee}

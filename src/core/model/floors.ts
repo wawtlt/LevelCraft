@@ -1,4 +1,5 @@
 import { detachFloorFromConnections } from './connections';
+import { dropDanglingLinks } from './notes';
 import { createId, type IdGenerator } from './project';
 import type { Floor, FloorKind, Project } from './schema';
 
@@ -143,28 +144,54 @@ export function duplicateFloor(
   const id = newId();
   const tempLevel = source.level < 0 ? source.level - 0.5 : source.level + 0.5;
   const copy: Floor = { id, name: '', level: tempLevel, kind: 'floor' };
+  // Objects and notes are copied with fresh ids; links between two copied items are copied too.
+  const renamed = new Map<string, string>();
   const copiedObjects = project.objects
     .filter((o) => o.floorId === source.id)
-    .map((o) => ({ ...o, id: newId(), floorId: id, properties: structuredClone(o.properties) }));
+    .map((o) => {
+      renamed.set(`object:${o.id}`, newId());
+      return { ...o, id: renamed.get(`object:${o.id}`)!, floorId: id, properties: structuredClone(o.properties) };
+    });
+  const copiedNotes = project.notes
+    .filter((n) => n.floorId === source.id)
+    .map((n) => {
+      renamed.set(`note:${n.id}`, newId());
+      return { ...n, id: renamed.get(`note:${n.id}`)!, floorId: id };
+    });
+  const copiedLinks = project.links.flatMap((l) => {
+    const from = renamed.get(`${l.from.kind}:${l.from.id}`);
+    const to = renamed.get(`${l.to.kind}:${l.to.id}`);
+    return from && to ? [{ ...l, id: newId(), from: { ...l.from, id: from }, to: { ...l.to, id: to } }] : [];
+  });
 
-  const withCopy = withFloors({ ...project, objects: [...project.objects, ...copiedObjects] }, [...project.floors, copy]);
+  const withCopy = withFloors(
+    {
+      ...project,
+      objects: [...project.objects, ...copiedObjects],
+      notes: [...project.notes, ...copiedNotes],
+      links: [...project.links, ...copiedLinks],
+    },
+    [...project.floors, copy],
+  );
   const named = nameNewFloor(withCopy, id, hasAutoName(source) ? undefined : options.copyName(source.name));
   return { project: named, floor: findFloor(named, id) };
 }
 
 /**
- * Removes a floor and every object on it. Connection stops on the floor are dropped, and
- * connections left with fewer than two stops are removed. The last floor cannot be removed.
+ * Removes a floor with every object and note on it (and their links). Connection stops on the
+ * floor are dropped, and connections left with fewer than two stops are removed. The last
+ * floor cannot be removed.
  */
 export function removeFloor(project: Project, floorId: string): Project {
   findFloor(project, floorId);
   if (project.floors.length <= 1) throw new FloorOperationError('last-floor');
   return withFloors(
-    {
+    dropDanglingLinks({
       ...project,
       objects: project.objects.filter((o) => o.floorId !== floorId),
+      notes: project.notes.filter((n) => n.floorId !== floorId),
       connections: detachFloorFromConnections(project.connections, floorId),
-    },
+    }),
     project.floors.filter((f) => f.id !== floorId),
   );
 }

@@ -31,7 +31,7 @@ export function ProjectTitle() {
   };
 
   return (
-    <div className="flex min-w-[6rem] shrink items-center gap-2">
+    <div className="flex min-w-[5rem] shrink items-center gap-2 lg:min-w-[6rem]">
       <input
         type="text"
         aria-label={t('project.nameLabel')}

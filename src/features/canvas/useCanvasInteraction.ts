@@ -10,10 +10,14 @@ import {
 import type { CenterRect, Point } from '@/core/geometry/types';
 import { screenToWorld, wheelZoomFactor } from '@/core/geometry/viewport';
 import { translateItems, updateObject, type ItemRefs } from '@/core/model/edit';
-import type { MapObject } from '@/core/model/schema';
+import { noteRect, sameEnd, updateNote } from '@/core/model/notes';
+import type { LinkEnd, MapObject, Note } from '@/core/model/schema';
+import { focusItem } from '@/features/links/focus';
 import { clickRect, dragRect, isClick, type PlacementOptions } from '@/features/objects/placement';
-import { hitTest, itemsInBounds, moveAnchor, resizeCursor, type Hit } from '@/features/selection/hitTest';
+import { hitLinkable, hitTest, itemsInBounds, moveAnchor, resizeCursor, type Hit } from '@/features/selection/hitTest';
 import {
+  isLinkSelected,
+  isNoteSelected,
   isObjectSelected,
   isStopSelected,
   mergeItems,
@@ -43,6 +47,10 @@ type Gesture =
       moved: boolean;
     }
   | { type: 'resize'; pointerId: number; startScreen: Point; object: MapObject; handle: ResizeHandle; moved: boolean }
+  | { type: 'noteResize'; pointerId: number; startScreen: Point; note: Note; handle: ResizeHandle; moved: boolean }
+  | { type: 'link'; pointerId: number; startScreen: Point; from: LinkEnd; moved: boolean }
+  /** A click that already did its work on pointer down (fold a note, focus a far end). */
+  | { type: 'none'; pointerId: number }
   | { type: 'rotate'; pointerId: number; startScreen: Point; object: MapObject; moved: boolean }
   | { type: 'marquee'; pointerId: number; startScreen: Point; startWorld: Point; additive: boolean; base: ItemRefs };
 
@@ -58,21 +66,33 @@ function placementOptions(altKey: boolean): PlacementOptions {
 
 function hitItems(hit: Hit): ItemRefs {
   if (hit.type === 'stop') return { objectIds: [], stops: [hit.ref] };
+  if (hit.type === 'note' || hit.type === 'noteToggle' || hit.type === 'noteResize') {
+    return { objectIds: [], stops: [], noteIds: [hit.noteId] };
+  }
+  if (hit.type === 'link' || hit.type === 'farEnd') return { objectIds: [], stops: [], linkIds: [hit.linkId] };
   return { objectIds: [hit.objectId], stops: [] };
 }
 
 function isHitSelected(selection: ItemRefs, hit: Hit): boolean {
-  return hit.type === 'stop' ? isStopSelected(selection, hit.ref) : isObjectSelected(selection, hit.objectId);
+  if (hit.type === 'stop') return isStopSelected(selection, hit.ref);
+  if (hit.type === 'note' || hit.type === 'noteToggle' || hit.type === 'noteResize') return isNoteSelected(selection, hit.noteId);
+  if (hit.type === 'link' || hit.type === 'farEnd') return isLinkSelected(selection, hit.linkId);
+  return isObjectSelected(selection, hit.objectId);
 }
 
-function currentHit(screen: Point): Hit | null {
+function hitContext() {
   const { project, activeFloorId } = useProjectStore.getState();
-  return hitTest(screen, {
+  return {
     project,
     floorId: activeFloorId,
     viewport: useViewportStore.getState().viewport,
     selection: useSelectionStore.getState().selection,
-  });
+    annotations: useUiStore.getState().annotations !== 'hide',
+  };
+}
+
+function currentHit(screen: Point): Hit | null {
+  return hitTest(screen, hitContext());
 }
 
 function cursorForHit(hit: Hit | null): CanvasCursor {
@@ -82,6 +102,8 @@ function cursorForHit(hit: Hit | null): CanvasCursor {
     const object = useProjectStore.getState().project.objects.find((o) => o.id === hit.objectId);
     return resizeCursor(hit.handle, object?.rotation ?? 0);
   }
+  if (hit.type === 'noteResize') return resizeCursor(hit.handle, 0);
+  if (hit.type === 'link' || hit.type === 'farEnd' || hit.type === 'noteToggle') return 'pointer';
   return 'move';
 }
 
@@ -90,6 +112,17 @@ export interface CanvasActions {
   onPlaceRect: (rect: CenterRect) => void;
   /** Connection tool: a point was clicked (already snapped when snapping applies). */
   onPlacePoint: (point: Point) => void;
+  /** Note tool: a note area was drawn or clicked (click: top-left corner of a default note). */
+  onPlaceNote: (rect: CenterRect | null, at: Point) => void;
+  /** Link tool: a line was drawn from one item to another. */
+  onCreateLink: (from: LinkEnd, to: LinkEnd) => void;
+}
+
+/** Line being drawn with the link tool, in world coordinates. */
+export interface LinkDraft {
+  from: LinkEnd;
+  to: Point;
+  target: LinkEnd | null;
 }
 
 /** Selection box in screen coordinates while dragging on empty space. */
@@ -109,6 +142,9 @@ export interface Marquee {
 export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | null>, actions: CanvasActions) {
   const gesture = useRef<Gesture | null>(null);
   const [draft, setDraft] = useState<CenterRect | null>(null);
+  const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
+  /** Link tool: source picked with a click, waiting for the click on the target. */
+  const pendingLink = useRef<LinkEnd | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
   const [panning, setPanning] = useState(false);
   const [hoverCursor, setHoverCursor] = useState<CanvasCursor>('default');
@@ -128,6 +164,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
   const resetGesture = useCallback(() => {
     gesture.current = null;
     setDraft(null);
+    if (!pendingLink.current) setLinkDraft(null);
     setMarquee(null);
     setPanning(false);
     setDragCursor(null);
@@ -142,6 +179,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
   /** Escape: abandon the gesture and restore the document as it was before it. */
   const cancelGesture = useCallback(() => {
     useProjectStore.getState().cancelLive();
+    pendingLink.current = null;
     resetGesture();
   }, [resetGesture]);
 
@@ -157,6 +195,26 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
       return hit.type === 'resize'
         ? { ...base, type: 'resize', object, handle: hit.handle, moved: false }
         : { ...base, type: 'rotate', object, moved: false };
+    }
+    if (hit?.type === 'noteResize') {
+      const note = project.notes.find((n) => n.id === hit.noteId)!;
+      return { ...base, type: 'noteResize', note, handle: hit.handle, moved: false };
+    }
+    if (hit?.type === 'farEnd') {
+      focusItem(hit.end);
+      return { type: 'none', pointerId: e.pointerId };
+    }
+    if (hit?.type === 'noteToggle') {
+      const note = project.notes.find((n) => n.id === hit.noteId)!;
+      useProjectStore.getState().updateNote(note.id, { collapsed: !note.collapsed });
+      selectionStore.select(hitItems(hit));
+      return { type: 'none', pointerId: e.pointerId };
+    }
+    if (hit?.type === 'link') {
+      // Lines have no position of their own: a click selects (Shift toggles), never drags.
+      if (e.shiftKey) selectionStore.toggleLink(hit.linkId);
+      else selectionStore.select(hitItems(hit));
+      return { type: 'none', pointerId: e.pointerId };
     }
     if (!hit) {
       return { ...base, type: 'marquee', startWorld: world, additive: e.shiftKey, base: selectionStore.selection };
@@ -191,6 +249,23 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
       gesture.current = { type: 'draw', pointerId: e.pointerId, startScreen: screen, startWorld };
     } else if (e.button === 0 && tool === 'connect') {
       gesture.current = { type: 'point', pointerId: e.pointerId, startScreen: screen };
+    } else if (e.button === 0 && tool === 'note') {
+      const startWorld = screenToWorld(useViewportStore.getState().viewport, screen);
+      gesture.current = { type: 'draw', pointerId: e.pointerId, startScreen: screen, startWorld };
+    } else if (e.button === 0 && tool === 'link') {
+      const from = hitLinkable(screen, hitContext());
+      const pending = pendingLink.current;
+      if (pending) {
+        // Second click of click-click linking.
+        pendingLink.current = null;
+        setLinkDraft(null);
+        if (from && !sameEnd(from, pending)) actions.onCreateLink(pending, from);
+        gesture.current = { type: 'none', pointerId: e.pointerId };
+      } else if (from) {
+        gesture.current = { type: 'link', pointerId: e.pointerId, startScreen: screen, from, moved: false };
+      } else {
+        return;
+      }
     } else if (e.button === 0 && tool === 'select') {
       gesture.current = startSelectGesture(e, screen);
     } else {
@@ -210,6 +285,13 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     const g = gesture.current;
     if (!g) {
       const { activeTool: tool, spacePan: space } = useUiStore.getState();
+      if (tool === 'link') {
+        const target = hitLinkable(screen, hitContext());
+        setHoverCursor(target ? 'pointer' : 'crosshair');
+        const pending = pendingLink.current;
+        if (pending) setLinkDraft({ from: pending, to: world, target: target && !sameEnd(target, pending) ? target : null });
+        return;
+      }
       setHoverCursor(tool === 'select' && !space ? cursorForHit(currentHit(screen)) : 'default');
       return;
     }
@@ -252,6 +334,24 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         projectStore.updateLive((base) => updateObject(base, g.object.id, patch));
         break;
       }
+      case 'noteResize': {
+        if (!g.moved && isClick(g.startScreen, screen)) return;
+        if (!g.moved) {
+          g.moved = true;
+          projectStore.beginLive();
+          setDragCursor(resizeCursor(g.handle, 0));
+        }
+        const r = resizeRect(noteRect(g.note), g.handle, world, { ...options, minSize: 1 });
+        projectStore.updateLive((base) => updateNote(base, g.note.id, { x: r.x, y: r.y, width: r.width, height: r.height }));
+        break;
+      }
+      case 'link': {
+        if (!g.moved && isClick(g.startScreen, screen)) return;
+        g.moved = true;
+        const target = hitLinkable(screen, hitContext());
+        setLinkDraft({ from: g.from, to: world, target: target && !sameEnd(target, g.from) ? target : null });
+        break;
+      }
       case 'marquee':
         setMarquee(
           isClick(g.startScreen, screen)
@@ -265,6 +365,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         );
         break;
       case 'point':
+      case 'none':
         break;
     }
   };
@@ -276,10 +377,23 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     const world = screenToWorld(useViewportStore.getState().viewport, screen);
     const selectionStore = useSelectionStore.getState();
 
-    if (g.type === 'draw') {
+    if (g.type === 'draw' && useUiStore.getState().activeTool === 'note') {
+      const options = placementOptions(e.altKey);
+      const click = isClick(g.startScreen, screen);
+      actions.onPlaceNote(click ? null : dragRect(g.startWorld, world, options), snapPoint(g.startWorld, options.gridSize, options.snap));
+    } else if (g.type === 'draw') {
       const options = placementOptions(e.altKey);
       const rect = isClick(g.startScreen, screen) ? clickRect(g.startWorld, options) : dragRect(g.startWorld, world, options);
       if (rect) actions.onPlaceRect(rect);
+    } else if (g.type === 'link') {
+      if (!g.moved) {
+        // Click on the source: wait for a click on the target.
+        pendingLink.current = g.from;
+        setLinkDraft({ from: g.from, to: world, target: null });
+      } else {
+        const target = hitLinkable(screen, hitContext());
+        if (target && !sameEnd(target, g.from)) actions.onCreateLink(g.from, target);
+      }
     } else if (g.type === 'point') {
       // A drag is not a click: ignore it so an accidental drag never places a stop.
       if (isClick(g.startScreen, screen)) {
@@ -291,6 +405,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
       if (g.toggleOff) {
         if (g.hit.type === 'stop') selectionStore.toggleStop(g.hit.ref);
         else if (g.hit.type === 'object') selectionStore.toggleObject(g.hit.objectId);
+        else if (g.hit.type === 'note') selectionStore.toggleNote(g.hit.noteId);
       } else if (!e.shiftKey) {
         selectionStore.select(hitItems(g.hit));
       }
@@ -299,7 +414,8 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
         if (!g.additive) selectionStore.clear();
       } else {
         const { project, activeFloorId } = useProjectStore.getState();
-        const boxed = itemsInBounds(project, activeFloorId, boundsFromPoints(g.startWorld, world));
+        const annotations = useUiStore.getState().annotations !== 'hide';
+        const boxed = itemsInBounds(project, activeFloorId, boundsFromPoints(g.startWorld, world), annotations);
         selectionStore.select(g.additive ? mergeItems(g.base, boxed) : boxed);
       }
     }
@@ -329,7 +445,12 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const g = gesture.current;
-      if (e.key !== 'Escape' || !g || g.type === 'pan' || g.type === 'point') return;
+      if (e.key === 'Escape' && !g && pendingLink.current) {
+        e.stopImmediatePropagation();
+        cancelGesture();
+        return;
+      }
+      if (e.key !== 'Escape' || !g || g.type === 'pan' || g.type === 'point' || g.type === 'none') return;
       e.stopImmediatePropagation(); // do not also clear the selection
       cancelGesture();
     };
@@ -337,19 +458,22 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, [cancelGesture]);
 
-  // Changing tools mid-gesture keeps what was done so far.
+  // Changing tools mid-gesture keeps what was done so far; a half-made link is dropped.
   useEffect(() => {
+    pendingLink.current = null;
+    setLinkDraft(null);
     if (gesture.current && gesture.current.type !== 'pan') endGesture();
   }, [activeTool, endGesture]);
 
   let cursor: CanvasCursor = 'default';
   if (panning) cursor = 'grabbing';
   else if (spacePan || activeTool === 'pan') cursor = 'grab';
-  else if (activeTool === 'rect' || activeTool === 'connect') cursor = 'crosshair';
-  else if (activeTool === 'select') cursor = dragCursor ?? hoverCursor;
+  else if (activeTool === 'rect' || activeTool === 'connect' || activeTool === 'note') cursor = 'crosshair';
+  else if (activeTool === 'select' || activeTool === 'link') cursor = dragCursor ?? hoverCursor;
 
   return {
     draft,
+    linkDraft,
     marquee,
     cursor,
     handlers: {

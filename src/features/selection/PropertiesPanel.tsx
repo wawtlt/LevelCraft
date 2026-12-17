@@ -6,7 +6,10 @@ import { normalizeDegrees } from '@/core/geometry/transform';
 import { CONNECTION_RULES } from '@/core/model/connectionRules';
 import type { StopRef } from '@/core/model/edit';
 import type { Connection, MapObject } from '@/core/model/schema';
+import { itemCount, linkIdsOf, noteIdsOf } from '@/core/model/edit';
 import { ObjectPictureFields } from '@/features/assets/ObjectPictureFields';
+import { ItemLinks, LinkProperties } from '@/features/links/LinkFields';
+import { NoteProperties } from '@/features/notes/NoteProperties';
 import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
 import { routeSummary } from '@/features/connections/labels';
 import { useProjectStore } from '@/stores/projectStore';
@@ -74,6 +77,9 @@ function ObjectProperties({ object, floorName }: { object: MapObject; floorName:
       </Section>
       <Section title={t('properties.picture')}>
         <ObjectPictureFields object={object} />
+      </Section>
+      <Section title={t('properties.links')}>
+        <ItemLinks end={{ kind: 'object', id: object.id }} floorId={object.floorId} />
       </Section>
       <div className="px-3 py-3">
         <DangerButton
@@ -154,7 +160,12 @@ export function PropertiesPanel() {
   const selection = useSelectionStore((s) => s.selection);
   const floorNames = useMemo(() => new Map(project.floors.map((f) => [f.id, f.name])), [project.floors]);
 
-  const count = selection.objectIds.length + selection.stops.length;
+  const count = itemCount(selection);
+  const noteIds = noteIdsOf(selection);
+  const linkIds = linkIdsOf(selection);
+  const activeFloorId = useProjectStore.getState().activeFloorId;
+  const section = (title: string, children: ReactNode) => <Section title={title}>{children}</Section>;
+  const danger = (label: string, onClick: () => void) => <DangerButton label={label} onClick={onClick} />;
 
   if (count === 0) {
     return (
@@ -170,6 +181,28 @@ export function PropertiesPanel() {
     if (object) return <ObjectProperties key={object.id} object={object} floorName={floorNames.get(object.floorId) ?? ''} />;
   }
 
+  if (count === 1 && noteIds.length === 1) {
+    const note = project.notes.find((n) => n.id === noteIds[0]);
+    if (note) return <NoteProperties key={note.id} note={note} section={section} danger={danger} />;
+  }
+
+  if (count === 1 && linkIds.length === 1) {
+    const link = project.links.find((l) => l.id === linkIds[0]);
+    if (link) {
+      return (
+        <>
+          <LinkProperties key={link.id} link={link} floorId={activeFloorId} section={section} />
+          <div className="px-3 py-3">
+            <DangerButton
+              label={t('properties.deleteLink')}
+              onClick={() => useProjectStore.getState().removeItems({ objectIds: [], stops: [], linkIds: [link.id] })}
+            />
+          </div>
+        </>
+      );
+    }
+  }
+
   if (count === 1 && selection.stops.length === 1) {
     const ref = selection.stops[0]!;
     const connection = project.connections.find((c) => c.id === ref.connectionId);
@@ -182,7 +215,12 @@ export function PropertiesPanel() {
     <>
       <Section title={t('properties.multiple', { n: count })}>
         <p data-testid="prop-multiple" className="text-xs text-fg-muted">
-          {t('properties.multipleDetail', { n: selection.objectIds.length, m: selection.stops.length })}
+          {t('properties.multipleDetailAll', {
+            n: selection.objectIds.length,
+            m: selection.stops.length,
+            k: noteIds.length,
+            l: linkIds.length,
+          })}
         </p>
         <p className="text-[11px] leading-relaxed text-fg-subtle">{t('properties.shortcuts')}</p>
       </Section>
