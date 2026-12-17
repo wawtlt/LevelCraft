@@ -1,5 +1,17 @@
 import { create } from 'zustand';
 import type { CenterRect } from '@/core/geometry/types';
+import { addConnection, addConnectionStop, removeConnection } from '@/core/model/connections';
+import {
+  removeItems,
+  setStopPosition,
+  translateItems,
+  updateConnection,
+  updateObject,
+  type ConnectionPatch,
+  type ItemRefs,
+  type ObjectPatch,
+  type StopRef,
+} from '@/core/model/edit';
 import {
   addFloor,
   duplicateFloor,
@@ -8,15 +20,29 @@ import {
   renameFloor,
   type FloorPosition,
 } from '@/core/model/floors';
-import { addConnection, addConnectionStop, removeConnection } from '@/core/model/connections';
 import { addObject, createId, createProject, DEFAULT_OBJECT_FILL } from '@/core/model/project';
 import type { Connection, ConnectionStop, Floor, MapObject, Project } from '@/core/model/schema';
+import { record, redo, undo, type History } from '@/features/history/history';
 
 interface ProjectState {
   /** The project document: the single source of truth for everything that gets saved. */
   project: Project;
-  /** Floor currently shown on the canvas (UI state, not saved). */
+  /** Floor currently shown on the canvas (UI state, not saved, not part of history). */
   activeFloorId: string;
+  /** Undo / redo stacks of whole-document snapshots. */
+  past: readonly Project[];
+  future: readonly Project[];
+  /** Document at the start of a live edit (drag), or null. Live updates skip history. */
+  liveBase: Project | null;
+
+  undo: () => void;
+  redo: () => void;
+  /** Starts a live edit: following updateLive calls are recorded as one history step. */
+  beginLive: () => void;
+  /** Replaces the document with `fn(documentAtStart)` without recording history. */
+  updateLive: (fn: (base: Project) => Project) => void;
+  endLive: () => void;
+  cancelLive: () => void;
 
   setActiveFloor: (floorId: string) => void;
   /** Adds a floor and makes it active. */
@@ -29,66 +55,118 @@ interface ProjectState {
 
   /** Places a rectangle on the active floor and returns it. */
   addRect: (rect: CenterRect, name: string) => MapObject;
+  updateObject: (objectId: string, patch: ObjectPatch) => void;
 
   addConnection: (connection: Connection) => void;
   addConnectionStop: (connectionId: string, stop: ConnectionStop) => void;
   removeConnection: (connectionId: string) => void;
+  updateConnection: (connectionId: string, patch: ConnectionPatch) => void;
+  setStopPosition: (ref: StopRef, x: number, y: number) => void;
+
+  translateItems: (items: ItemRefs, dx: number, dy: number) => void;
+  removeItems: (items: ItemRefs) => void;
 }
 
-function initialState(): Pick<ProjectState, 'project' | 'activeFloorId'> {
+function initialState(): Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'> {
   // Project name is left empty (the UI shows a localized "Untitled").
   const project = createProject({ name: '' });
-  return { project, activeFloorId: project.floors[0]!.id };
+  return { project, activeFloorId: project.floors[0]!.id, past: [], future: [], liveBase: null };
 }
 
-export const useProjectStore = create<ProjectState>()((set, get) => ({
-  ...initialState(),
+/** Keeps the active floor valid after undo / redo removed it. */
+function validFloor(project: Project, floorId: string): string {
+  return project.floors.some((f) => f.id === floorId)
+    ? floorId
+    : (project.floors.find((f) => f.level === 0) ?? project.floors[0]!).id;
+}
 
-  setActiveFloor: (floorId) => {
-    if (get().project.floors.some((f) => f.id === floorId)) set({ activeFloorId: floorId });
-  },
+function historyOf(s: ProjectState): History<Project> {
+  return { past: s.past, present: s.project, future: s.future };
+}
 
-  addFloor: (position) => {
-    const result = addFloor(get().project, position);
-    set({ project: result.project, activeFloorId: result.floor.id });
-    return result.floor;
-  },
+export const useProjectStore = create<ProjectState>()((set, get) => {
+  /** Records a new document version (one undo step). */
+  const commit = (next: Project, extra: Partial<ProjectState> = {}) =>
+    set((s) => {
+      if (s.liveBase) return { project: next, ...extra }; // folded into the live edit's single step
+      const h = record(historyOf(s), next);
+      return { project: h.present, past: h.past, future: h.future, ...extra };
+    });
 
-  duplicateFloor: (floorId, copyName) => {
-    const result = duplicateFloor(get().project, floorId, { copyName });
-    set({ project: result.project, activeFloorId: result.floor.id });
-    return result.floor;
-  },
+  const travel = (move: typeof undo) =>
+    set((s) => {
+      if (s.liveBase) return {};
+      const h = move(historyOf(s));
+      return { project: h.present, past: h.past, future: h.future, activeFloorId: validFloor(h.present, s.activeFloorId) };
+    });
 
-  removeFloor: (floorId) => {
-    const { project, activeFloorId } = get();
-    const nextActive = floorId === activeFloorId ? neighborFloorId(project.floors, floorId) : activeFloorId;
-    const next = removeFloor(project, floorId);
-    set({ project: next, activeFloorId: nextActive ?? next.floors[0]!.id });
-  },
+  return {
+    ...initialState(),
 
-  renameFloor: (floorId, name) => set((s) => ({ project: renameFloor(s.project, floorId, name) })),
+    undo: () => travel(undo),
+    redo: () => travel(redo),
 
-  addRect: (rect, name) => {
-    const object: MapObject = {
-      id: createId(),
-      floorId: get().activeFloorId,
-      kind: 'rect',
-      name,
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      rotation: 0,
-      fill: DEFAULT_OBJECT_FILL,
-      properties: {},
-    };
-    set((s) => ({ project: addObject(s.project, object) }));
-    return object;
-  },
+    beginLive: () => set((s) => (s.liveBase ? {} : { liveBase: s.project })),
+    updateLive: (fn) => set((s) => (s.liveBase ? { project: fn(s.liveBase) } : {})),
+    endLive: () =>
+      set((s) => {
+        if (!s.liveBase) return {};
+        const h = record({ past: s.past, present: s.liveBase, future: s.future }, s.project);
+        return { past: h.past, future: h.future, liveBase: null };
+      }),
+    cancelLive: () => set((s) => (s.liveBase ? { project: s.liveBase, liveBase: null } : {})),
 
-  addConnection: (connection) => set((s) => ({ project: addConnection(s.project, connection) })),
-  addConnectionStop: (connectionId, stop) =>
-    set((s) => ({ project: addConnectionStop(s.project, connectionId, stop) })),
-  removeConnection: (connectionId) => set((s) => ({ project: removeConnection(s.project, connectionId) })),
-}));
+    setActiveFloor: (floorId) => {
+      if (get().project.floors.some((f) => f.id === floorId)) set({ activeFloorId: floorId });
+    },
+
+    addFloor: (position) => {
+      const result = addFloor(get().project, position);
+      commit(result.project, { activeFloorId: result.floor.id });
+      return result.floor;
+    },
+
+    duplicateFloor: (floorId, copyName) => {
+      const result = duplicateFloor(get().project, floorId, { copyName });
+      commit(result.project, { activeFloorId: result.floor.id });
+      return result.floor;
+    },
+
+    removeFloor: (floorId) => {
+      const { project, activeFloorId } = get();
+      const nextActive = floorId === activeFloorId ? neighborFloorId(project.floors, floorId) : activeFloorId;
+      const next = removeFloor(project, floorId);
+      commit(next, { activeFloorId: nextActive ?? next.floors[0]!.id });
+    },
+
+    renameFloor: (floorId, name) => commit(renameFloor(get().project, floorId, name)),
+
+    addRect: (rect, name) => {
+      const object: MapObject = {
+        id: createId(),
+        floorId: get().activeFloorId,
+        kind: 'rect',
+        name,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        rotation: 0,
+        fill: DEFAULT_OBJECT_FILL,
+        properties: {},
+      };
+      commit(addObject(get().project, object));
+      return object;
+    },
+    updateObject: (objectId, patch) => commit(updateObject(get().project, objectId, patch)),
+
+    addConnection: (connection) => commit(addConnection(get().project, connection)),
+    addConnectionStop: (connectionId, stop) => commit(addConnectionStop(get().project, connectionId, stop)),
+    removeConnection: (connectionId) => commit(removeConnection(get().project, connectionId)),
+    updateConnection: (connectionId, patch) => commit(updateConnection(get().project, connectionId, patch)),
+    setStopPosition: (ref, x, y) => commit(setStopPosition(get().project, ref, x, y)),
+
+    translateItems: (items, dx, dy) => commit(translateItems(get().project, items, dx, dy)),
+    removeItems: (items) => commit(removeItems(get().project, items)),
+  };
+});

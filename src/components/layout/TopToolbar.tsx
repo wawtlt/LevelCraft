@@ -5,6 +5,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { useViewportStore } from '@/features/canvas/viewportStore';
 import { setLanguage } from '@/i18n';
 import { isLanguage, LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '@/i18n/language';
+import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore, type ToolId } from '@/stores/uiStore';
 import type { IconName } from '@/components/ui/Icon';
 
@@ -34,6 +35,10 @@ export function TopToolbar() {
   const zoom = useViewportStore((s) => zoomOf(s.viewport));
   const zoomStep = useViewportStore((s) => s.zoomStep);
   const resetView = useViewportStore((s) => s.resetView);
+  const undo = useProjectStore((s) => s.undo);
+  const redo = useProjectStore((s) => s.redo);
+  const canUndo = useProjectStore((s) => s.past.length > 0);
+  const canRedo = useProjectStore((s) => s.future.length > 0);
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line bg-panel px-2">
@@ -51,8 +56,8 @@ export function TopToolbar() {
       <IconButton icon="export" label={t('toolbar.export')} notImplemented />
 
       <Divider />
-      <IconButton icon="undo" label={t('toolbar.undo')} notImplemented />
-      <IconButton icon="redo" label={t('toolbar.redo')} notImplemented />
+      <IconButton icon="undo" label={t('toolbar.undo')} onClick={undo} disabled={!canUndo} />
+      <IconButton icon="redo" label={t('toolbar.redo')} onClick={redo} disabled={!canRedo} />
 
       <Divider />
       <div role="group" aria-label={t('toolbar.tools')} className="flex items-center gap-0.5">

@@ -37,7 +37,8 @@ src/
   features/
     canvas/       Konva stage, viewport, grid rendering, pointer interaction
     floors/       Floor (level) management UI + state
-    objects/      Object placement / selection / transform
+    objects/      Object placement and naming
+    selection/    Selection state, hit testing, properties panel
     connections/  Inter-floor connections (stairs, elevators, ladders, ...)
     history/      Undo / redo
     persistence/  Local save (Dexie), JSON import / export

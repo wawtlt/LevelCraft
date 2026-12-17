@@ -110,15 +110,45 @@ connection ids, and every connection satisfies its kind's rules (below).
 - Markers are drawn in screen space (constant size); the label says where you can go:
   `↔ 2F`, `→ B1F`, `← 2F`.
 
-## Interaction (Phase 1)
+## Editing and history (Phase 4)
+
+- **Selection** (`features/selection/selectionStore.ts`) is UI state: object ids and
+  connection stops (`{connectionId, index}`) on the active floor. It is cleared when the
+  floor changes and pruned when items disappear (delete, undo).
+- **Hit testing** (`features/selection/hitTest.ts`, pure): handles of the single selected
+  object → connection stops → objects, topmost first. Box selection takes objects whose
+  bounds touch the box and stops inside it.
+- **Transform math** (`core/geometry/transform.ts`, pure): resizing works in the object's
+  local (rotated) frame and keeps the opposite edge / corner fixed, never flips and never
+  goes below 0.05 units. With snap on, axis-aligned objects snap the dragged edge to the
+  grid; rotated ones snap side lengths to grid multiples. Rotation snaps to 15°. Moving
+  snaps the grabbed item's bounds corner (or the stop itself) to the grid, so a group moves
+  by whole cells while keeping fractional offsets between its members.
+- **Edit operations** (`core/model/edit.ts`, pure): translate, update object / connection,
+  set stop position, delete items. Deleting a stop that leaves a connection with fewer than
+  two stops deletes the connection; deleting one elevator stop keeps the elevator.
+- **History** (`features/history/history.ts`): whole-document snapshots (the document is
+  immutable, so snapshots share structure). Every project-store action records one step;
+  drags use `beginLive` / `updateLive` / `endLive`, so one drag is one step and Esc restores
+  the start. Floor switching and selection are not part of history. At most 200 steps.
+
+## Interaction
 
 | Input | Action |
 | --- | --- |
-| V / H / R | Select / Pan / Rectangle tool |
+| V / H / R / C | Select / Pan / Rectangle / Connection tool |
+| Select tool: click / Shift+click | Select / add or remove from the selection |
+| Select tool: drag an item | Move the selection (snap: whole cells; Alt: free) |
+| Select tool: drag empty space | Box selection (Shift: add) |
+| Select tool: square / round handle | Resize / rotate the single selected object |
+| Arrows / Shift+arrows | Nudge the selection by 1 / 5 grid cells |
+| Delete, Backspace | Delete the selection |
+| Ctrl+A | Select everything on the active floor |
+| Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y | Undo / redo |
+| Esc | Cancel the current drag; otherwise clear the selection |
 | Rectangle tool: drag | Draw a rectangle (corners snapped when snap is on) |
 | Rectangle tool: click | Place one grid cell (snap on) or a 1-cell square centered on the pointer (snap off) |
 | Alt (while drawing) | Temporarily disable snapping |
-| Esc (while drawing) | Cancel |
 | Wheel | Zoom around the pointer |
 | Pan tool drag, middle-button drag, Space + drag | Pan |
 | Toolbar − / % / + | Zoom out / reset view / zoom in |
@@ -135,9 +165,13 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   active floor; objects are placed on and shown for the active floor only.
 - Phase 3: connections — 6 kinds, multi-floor elevators, one-way drops / warps, panel
   with delete and "add floor to elevator", markers and labels on the canvas.
-- Not yet: selecting / moving / editing objects and connection stops, renaming
-  connections, removing a single elevator stop, undo (Phase 4); saving (Phase 5 —
-  reloading the page loses the project for now).
+- Phase 4: select (click, Shift+click, box, Ctrl+A), move, resize, rotate, nudge, delete;
+  properties panel for objects (name, position, size, rotation, color) and connection
+  points (connection name, one-way for warps, point position, remove an elevator floor);
+  undo / redo for every document change.
+- Not yet: copy / paste / duplicate of objects, editing several objects' properties at
+  once, moving objects to another floor; saving (Phase 5 — reloading the page loses the
+  project for now).
 
 ## Provisional decisions (confirm or change)
 

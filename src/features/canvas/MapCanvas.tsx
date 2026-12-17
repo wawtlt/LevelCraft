@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Layer, Line, Rect, Stage } from 'react-konva';
+import { Circle, Layer, Line, Rect, Stage } from 'react-konva';
 import type { CenterRect } from '@/core/geometry/types';
 import { objectsOnFloor } from '@/core/model/project';
 import { ConnectionMarkers } from '@/features/connections/ConnectionMarkers';
 import { ConnectionToolBar } from '@/features/connections/ConnectionToolBar';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
 import { nextObjectName } from '@/features/objects/naming';
+import { HANDLE_SIZE, singleSelectedObject, transformHandles } from '@/features/selection/hitTest';
+import { isStopSelected, useSelectionStore } from '@/features/selection/selectionStore';
 import { useElementSize } from '@/hooks/useElementSize';
 import { withAlpha } from '@/lib/format';
 import { useProjectStore } from '@/stores/projectStore';
@@ -42,6 +44,7 @@ export function MapCanvas() {
   const viewport = useViewportStore((s) => s.viewport);
   const setCanvasSize = useViewportStore((s) => s.setCanvasSize);
   const showGrid = useUiStore((s) => s.showGrid);
+  const activeTool = useUiStore((s) => s.activeTool);
   const project = useProjectStore((s) => s.project);
   const activeFloorId = useProjectStore((s) => s.activeFloorId);
   const addRect = useProjectStore((s) => s.addRect);
@@ -49,7 +52,7 @@ export function MapCanvas() {
   useEffect(() => setCanvasSize(width, height), [setCanvasSize, width, height]);
 
   const connectionDraft = useConnectionToolStore((s) => s.draft);
-  const highlightedConnectionId = useConnectionToolStore((s) => s.highlightedId);
+  const selection = useSelectionStore((s) => s.selection);
 
   const actions = useMemo<CanvasActions>(
     () => ({
@@ -62,9 +65,13 @@ export function MapCanvas() {
     [addRect, t],
   );
 
-  const { draft, cursor, handlers } = useCanvasInteraction(containerRef, actions);
+  const { draft, marquee, cursor, handlers } = useCanvasInteraction(containerRef, actions);
 
   const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
+  const selectedObjects = objects.filter((o) => selection.objectIds.includes(o.id));
+  const single = singleSelectedObject(project, selection);
+  // Handles only make sense where they can be used: with the select tool.
+  const handles = single && activeTool === 'select' ? transformHandles(single, viewport) : null;
 
   const grid = useMemo(
     () =>
@@ -88,7 +95,8 @@ export function MapCanvas() {
       role="region"
       aria-label={t('canvas.label')}
       data-testid="map-canvas"
-      className="absolute inset-0 touch-none overflow-hidden bg-canvas"
+      tabIndex={-1}
+      className="absolute inset-0 touch-none overflow-hidden bg-canvas outline-none"
       style={{ cursor }}
       {...handlers}
     >
@@ -135,6 +143,17 @@ export function MapCanvas() {
                 perfectDrawEnabled={false}
               />
             ))}
+            {selectedObjects.map((object) => (
+              <Rect
+                key={`sel-${object.id}`}
+                {...centered(object)}
+                rotation={object.rotation}
+                stroke={canvasTheme.selection}
+                strokeWidth={2}
+                strokeScaleEnabled={false}
+                perfectDrawEnabled={false}
+              />
+            ))}
             {draft && (
               <Rect
                 {...centered(draft)}
@@ -153,9 +172,47 @@ export function MapCanvas() {
               project={project}
               floorId={activeFloorId}
               viewport={viewport}
-              highlightedId={highlightedConnectionId}
+              isSelected={(connectionId, index) => isStopSelected(selection, { connectionId, index })}
               draft={connectionDraft}
             />
+            {handles && (
+              <>
+                <Line
+                  points={[handles.topCenter.x, handles.topCenter.y, handles.rotate.x, handles.rotate.y]}
+                  stroke={canvasTheme.selection}
+                  strokeWidth={1}
+                />
+                <Circle
+                  x={handles.rotate.x}
+                  y={handles.rotate.y}
+                  radius={HANDLE_SIZE + 0.5}
+                  fill={canvasTheme.handleFill}
+                  stroke={canvasTheme.selection}
+                  strokeWidth={1.5}
+                />
+                {handles.handles.map(({ handle, point }) => (
+                  <Rect
+                    key={handle}
+                    x={Math.round(point.x) - HANDLE_SIZE}
+                    y={Math.round(point.y) - HANDLE_SIZE}
+                    width={HANDLE_SIZE * 2}
+                    height={HANDLE_SIZE * 2}
+                    fill={canvasTheme.handleFill}
+                    stroke={canvasTheme.selection}
+                    strokeWidth={1.5}
+                  />
+                ))}
+              </>
+            )}
+            {marquee && (
+              <Rect
+                {...marquee}
+                fill={canvasTheme.marqueeFill}
+                stroke={canvasTheme.selection}
+                strokeWidth={1}
+                dash={[4, 3]}
+              />
+            )}
           </Layer>
         </Stage>
       )}

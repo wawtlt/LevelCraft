@@ -10,4 +10,8 @@ export const canvasTheme = {
   objectFillAlpha: 0.28,
   draftStroke: '#7aa9ff',
   draftFill: '#4c8dff1f',
+  /** Selection outline and handles: --color-accent. */
+  selection: '#4c8dff',
+  handleFill: '#e4e7ec',
+  marqueeFill: '#4c8dff1a',
 } as const;

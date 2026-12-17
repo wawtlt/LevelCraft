@@ -2,6 +2,7 @@ import { Circle, Group, Line, Text } from 'react-konva';
 import { stopsOnFloor } from '@/core/model/connections';
 import { worldToScreen, type Viewport } from '@/core/geometry/viewport';
 import type { ConnectionStop, Project } from '@/core/model/schema';
+import { canvasTheme } from '@/styles/theme';
 import { CONNECTION_STYLE, MARKER_RADIUS } from './connectionStyle';
 import type { ConnectionDraft } from './connectionToolStore';
 import { stopLabel } from './labels';
@@ -14,7 +15,8 @@ interface ConnectionMarkersProps {
   project: Project;
   floorId: string;
   viewport: Viewport;
-  highlightedId: string | null;
+  /** Whether a stop is selected (drawn with a ring). */
+  isSelected: (connectionId: string, index: number) => boolean;
   draft: ConnectionDraft | null;
 }
 
@@ -22,7 +24,7 @@ interface ConnectionMarkersProps {
  * Connection stops on one floor, drawn in screen space so markers keep their size at any zoom.
  * Must be rendered inside a Konva Layer without a viewport transform.
  */
-export function ConnectionMarkers({ project, floorId, viewport, highlightedId, draft }: ConnectionMarkersProps) {
+export function ConnectionMarkers({ project, floorId, viewport, isSelected, draft }: ConnectionMarkersProps) {
   const floorNames = new Map(project.floors.map((f) => [f.id, f.name]));
   const stops = stopsOnFloor(project.connections, floorId);
   const screen = (stop: ConnectionStop) => worldToScreen(viewport, stop);
@@ -79,7 +81,9 @@ export function ConnectionMarkers({ project, floorId, viewport, highlightedId, d
         const style = CONNECTION_STYLE[connection.kind];
         return (
           <Group key={`${connection.id}-${index}`} x={p.x} y={p.y}>
-            {connection.id === highlightedId && <Circle radius={R + 4} stroke="#ffffff" strokeWidth={1.5} />}
+            {isSelected(connection.id, index) && (
+              <Circle radius={R + 4} stroke={canvasTheme.selection} strokeWidth={2} />
+            )}
             <Circle radius={R} fill={style.color} stroke={OUTLINE} strokeWidth={1.5} />
             <Text
               text={style.glyph}

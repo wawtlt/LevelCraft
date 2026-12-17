@@ -1,0 +1,193 @@
+import { useMemo, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ColorField, FieldRow, NumberField, TextField } from '@/components/ui/Fields';
+import { Icon } from '@/components/ui/Icon';
+import { normalizeDegrees } from '@/core/geometry/transform';
+import { CONNECTION_RULES } from '@/core/model/connectionRules';
+import type { StopRef } from '@/core/model/edit';
+import type { Connection, MapObject } from '@/core/model/schema';
+import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
+import { routeSummary } from '@/features/connections/labels';
+import { useProjectStore } from '@/stores/projectStore';
+import { useSelectionStore } from './selectionStore';
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 border-b border-line px-3 py-3">
+      <h3 className="text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function DangerButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-7 items-center justify-center gap-1.5 rounded-md border border-line text-xs text-fg-muted hover:border-red-500/60 hover:text-red-400"
+    >
+      <Icon name="trash" size={13} />
+      {label}
+    </button>
+  );
+}
+
+function ObjectProperties({ object, floorName }: { object: MapObject; floorName: string }) {
+  const { t } = useTranslation();
+  const update = (patch: Parameters<ReturnType<typeof useProjectStore.getState>['updateObject']>[1]) =>
+    useProjectStore.getState().updateObject(object.id, patch);
+
+  return (
+    <>
+      <Section title={t('properties.object')}>
+        <FieldRow label={t('properties.name')}>
+          <TextField label={t('properties.name')} testId="prop-name" value={object.name} onCommit={(name) => update({ name })} />
+        </FieldRow>
+        <FieldRow label={t('properties.floor')}>
+          <span className="text-xs text-fg">{floorName}</span>
+        </FieldRow>
+      </Section>
+      <Section title={t('properties.position')}>
+        <div className="grid grid-cols-2 gap-2">
+          <NumberField label={t('properties.x')} testId="prop-x" value={object.x} onCommit={(x) => update({ x })} />
+          <NumberField label={t('properties.y')} testId="prop-y" value={object.y} onCommit={(y) => update({ y })} />
+        </div>
+      </Section>
+      <Section title={t('properties.size')}>
+        <div className="grid grid-cols-2 gap-2">
+          <NumberField label="W" testId="prop-width" value={object.width} onCommit={(width) => update({ width })} />
+          <NumberField label="H" testId="prop-height" value={object.height} onCommit={(height) => update({ height })} />
+        </div>
+        <FieldRow label={t('properties.rotation')}>
+          <NumberField
+            label="°"
+            testId="prop-rotation"
+            value={object.rotation}
+            onCommit={(deg) => update({ rotation: normalizeDegrees(deg) })}
+          />
+        </FieldRow>
+        <FieldRow label={t('properties.fill')}>
+          <ColorField label={t('properties.fill')} value={object.fill} onCommit={(fill) => update({ fill })} />
+        </FieldRow>
+      </Section>
+      <div className="px-3 py-3">
+        <DangerButton
+          label={t('properties.deleteObject')}
+          onClick={() => useProjectStore.getState().removeItems({ objectIds: [object.id], stops: [] })}
+        />
+      </div>
+    </>
+  );
+}
+
+function StopProperties({ connection, stopRef, floorNames }: { connection: Connection; stopRef: StopRef; floorNames: Map<string, string> }) {
+  const { t } = useTranslation();
+  const store = useProjectStore.getState;
+  const stop = connection.stops[stopRef.index]!;
+  const rules = CONNECTION_RULES[connection.kind];
+  const style = CONNECTION_STYLE[connection.kind];
+  const canRemoveStop = rules.multiStop && connection.stops.length > 2;
+
+  return (
+    <>
+      <Section title={t('properties.connection')}>
+        <FieldRow label={t('properties.name')}>
+          <TextField
+            label={t('properties.name')}
+            testId="prop-name"
+            value={connection.name}
+            onCommit={(name) => store().updateConnection(connection.id, { name })}
+          />
+        </FieldRow>
+        <FieldRow label={t('properties.kind')}>
+          <span className="flex items-center gap-1.5 text-xs text-fg">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: style.color }} aria-hidden="true" />
+            {t(`connectionKinds.${connection.kind}`)}
+          </span>
+        </FieldRow>
+        <FieldRow label={t('properties.route')}>
+          <span data-testid="prop-route" className="font-mono text-[11px] break-words text-fg">
+            {routeSummary(connection, floorNames)}
+          </span>
+        </FieldRow>
+        <FieldRow label={t('properties.oneWay')}>
+          {rules.direction === 'either' ? (
+            <input
+              type="checkbox"
+              aria-label={t('properties.oneWay')}
+              checked={connection.oneWay}
+              onChange={(e) => store().updateConnection(connection.id, { oneWay: e.target.checked })}
+              className="accent-accent"
+            />
+          ) : (
+            <span className="text-[11px] text-fg-subtle">
+              {rules.direction === 'oneWay' ? t('properties.oneWayFixed') : t('properties.twoWayFixed')}
+            </span>
+          )}
+        </FieldRow>
+      </Section>
+      <Section title={t('properties.stopPosition', { floor: floorNames.get(stop.floorId) ?? '' })}>
+        <div className="grid grid-cols-2 gap-2">
+          <NumberField label={t('properties.x')} testId="prop-x" value={stop.x} onCommit={(x) => store().setStopPosition(stopRef, x, stop.y)} />
+          <NumberField label={t('properties.y')} testId="prop-y" value={stop.y} onCommit={(y) => store().setStopPosition(stopRef, stop.x, y)} />
+        </div>
+      </Section>
+      <div className="flex flex-col gap-2 px-3 py-3">
+        {canRemoveStop && (
+          <DangerButton label={t('properties.removeStop')} onClick={() => store().removeItems({ objectIds: [], stops: [stopRef] })} />
+        )}
+        <DangerButton label={t('connections.delete')} onClick={() => store().removeConnection(connection.id)} />
+      </div>
+    </>
+  );
+}
+
+/** Right sidebar content: edits the current selection. */
+export function PropertiesPanel() {
+  const { t } = useTranslation();
+  const project = useProjectStore((s) => s.project);
+  const selection = useSelectionStore((s) => s.selection);
+  const floorNames = useMemo(() => new Map(project.floors.map((f) => [f.id, f.name])), [project.floors]);
+
+  const count = selection.objectIds.length + selection.stops.length;
+
+  if (count === 0) {
+    return (
+      <div className="px-3 py-4">
+        <p className="text-xs font-medium text-fg-muted">{t('properties.nothingSelected')}</p>
+        <p className="mt-1 text-xs leading-relaxed text-fg-subtle">{t('properties.hint')}</p>
+      </div>
+    );
+  }
+
+  if (count === 1 && selection.objectIds.length === 1) {
+    const object = project.objects.find((o) => o.id === selection.objectIds[0]);
+    if (object) return <ObjectProperties key={object.id} object={object} floorName={floorNames.get(object.floorId) ?? ''} />;
+  }
+
+  if (count === 1 && selection.stops.length === 1) {
+    const ref = selection.stops[0]!;
+    const connection = project.connections.find((c) => c.id === ref.connectionId);
+    if (connection?.stops[ref.index]) {
+      return <StopProperties key={`${ref.connectionId}:${ref.index}`} connection={connection} stopRef={ref} floorNames={floorNames} />;
+    }
+  }
+
+  return (
+    <>
+      <Section title={t('properties.multiple', { n: count })}>
+        <p data-testid="prop-multiple" className="text-xs text-fg-muted">
+          {t('properties.multipleDetail', { n: selection.objectIds.length, m: selection.stops.length })}
+        </p>
+        <p className="text-[11px] leading-relaxed text-fg-subtle">{t('properties.shortcuts')}</p>
+      </Section>
+      <div className="px-3 py-3">
+        <DangerButton
+          label={t('properties.deleteSelection')}
+          onClick={() => useProjectStore.getState().removeItems(selection)}
+        />
+      </div>
+    </>
+  );
+}

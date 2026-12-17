@@ -5,6 +5,7 @@ import { allowedNextFloors, CONNECTION_RULES, resolveOneWay, type ConnectionKind
 import { createId } from '@/core/model/project';
 import type { ConnectionStop } from '@/core/model/schema';
 import { nextObjectName } from '@/features/objects/naming';
+import { useSelectionStore } from '@/features/selection/selectionStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore } from '@/stores/uiStore';
 
@@ -31,8 +32,6 @@ interface ConnectionToolState {
   /** User choice for kinds whose direction is 'either' (warp). */
   oneWay: boolean;
   draft: ConnectionDraft | null;
-  /** Connection emphasized on the canvas (clicked in the panel). UI only. */
-  highlightedId: string | null;
 
   setKind: (kind: ConnectionKind) => void;
   setOneWay: (oneWay: boolean) => void;
@@ -43,7 +42,13 @@ interface ConnectionToolState {
   finish: () => void;
   /** Starts adding stops to an existing elevator. */
   extendConnection: (connectionId: string) => void;
-  setHighlighted: (connectionId: string | null) => void;
+}
+
+/** Selects the stop of `connectionId` on the active floor (after creating / extending it). */
+function selectStopOnActiveFloor(connectionId: string) {
+  const { project, activeFloorId } = useProjectStore.getState();
+  const index = project.connections.find((c) => c.id === connectionId)?.stops.findIndex((s) => s.floorId === activeFloorId);
+  if (index !== undefined && index >= 0) useSelectionStore.getState().select({ objectIds: [], stops: [{ connectionId, index }] });
 }
 
 function nextFloors(draft: ConnectionDraft) {
@@ -54,7 +59,6 @@ export const useConnectionToolStore = create<ConnectionToolState>()((set, get) =
   kind: 'stairs',
   oneWay: false,
   draft: null,
-  highlightedId: null,
 
   setKind: (kind) => {
     if (get().draft) get().finish();
@@ -94,10 +98,11 @@ export const useConnectionToolStore = create<ConnectionToolState>()((set, get) =
 
     const next: ConnectionDraft = { ...draft, stops, connectionId, targetFloorId: null };
     if (CONNECTION_RULES[draft.kind].multiStop && nextFloors(next).length > 0) {
-      set({ draft: next, highlightedId: connectionId });
+      set({ draft: next });
     } else {
-      set({ draft: null, highlightedId: connectionId });
+      set({ draft: null });
       projectStore.setActiveFloor(draft.originFloorId);
+      selectStopOnActiveFloor(connectionId);
     }
   },
 
@@ -113,6 +118,7 @@ export const useConnectionToolStore = create<ConnectionToolState>()((set, get) =
     if (!draft) return;
     set({ draft: null });
     useProjectStore.getState().setActiveFloor(draft.originFloorId);
+    if (draft.connectionId) selectStopOnActiveFloor(draft.connectionId);
   },
 
   extendConnection: (connectionId) => {
@@ -129,10 +135,8 @@ export const useConnectionToolStore = create<ConnectionToolState>()((set, get) =
       originFloorId: projectStore.activeFloorId,
     };
     if (nextFloors(draft).length === 0) return;
-    set({ kind: connection.kind, draft, highlightedId: connectionId });
+    set({ kind: connection.kind, draft });
   },
-
-  setHighlighted: (highlightedId) => set({ highlightedId }),
 }));
 
 // Leaving the connection tool ends the operation in progress.
@@ -140,10 +144,11 @@ useUiStore.subscribe((state, previous) => {
   if (previous.activeTool === 'connect' && state.activeTool !== 'connect') useConnectionToolStore.getState().finish();
 });
 
-// A floor removed mid-operation invalidates the draft.
+// A floor or connection removed mid-operation (delete, undo) invalidates the draft.
 useProjectStore.subscribe((state) => {
   const { draft } = useConnectionToolStore.getState();
-  if (draft && !draft.stops.every((s) => state.project.floors.some((f) => f.id === s.floorId))) {
-    useConnectionToolStore.setState({ draft: null });
-  }
+  if (!draft) return;
+  const floorsOk = draft.stops.every((s) => state.project.floors.some((f) => f.id === s.floorId));
+  const connectionOk = draft.connectionId === null || state.project.connections.some((c) => c.id === draft.connectionId);
+  if (!floorsOk || !connectionOk) useConnectionToolStore.setState({ draft: null });
 });

@@ -127,7 +127,7 @@ test('connections can be deleted from the panel', async ({ page }) => {
   await chooseFloor(page, '2F');
   await clickAt(page, 1, 1);
 
-  await page.getByRole('button', { name: 'Delete connection' }).click();
+  await page.getByTestId('connection-list').getByRole('button', { name: 'Delete connection' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByTestId('connection-list')).toHaveCount(0);
 });

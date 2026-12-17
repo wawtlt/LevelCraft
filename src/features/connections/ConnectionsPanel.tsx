@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { IconButton } from '@/components/ui/IconButton';
 import { allowedNextFloors, CONNECTION_RULES } from '@/core/model/connectionRules';
 import type { Connection } from '@/core/model/schema';
+import { useSelectionStore } from '@/features/selection/selectionStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { CONNECTION_STYLE } from './connectionStyle';
 import { useConnectionToolStore } from './connectionToolStore';
@@ -14,16 +15,17 @@ export function ConnectionsPanel({ className }: { className?: string }) {
   const { t } = useTranslation();
   const project = useProjectStore((s) => s.project);
   const activeFloorId = useProjectStore((s) => s.activeFloorId);
-  const highlightedId = useConnectionToolStore((s) => s.highlightedId);
+  const selection = useSelectionStore((s) => s.selection);
   const [pendingDelete, setPendingDelete] = useState<Connection | null>(null);
 
   const floorNames = useMemo(() => new Map(project.floors.map((f) => [f.id, f.name])), [project.floors]);
 
+  /** Shows the connection: stays on the active floor if it has a stop here, and selects that stop. */
   const focus = (connection: Connection) => {
-    useConnectionToolStore.getState().setHighlighted(connection.id);
-    if (!connection.stops.some((s) => s.floorId === activeFloorId)) {
-      useProjectStore.getState().setActiveFloor(connection.stops[0]!.floorId);
-    }
+    const here = connection.stops.findIndex((s) => s.floorId === activeFloorId);
+    const index = here >= 0 ? here : 0;
+    useProjectStore.getState().setActiveFloor(connection.stops[index]!.floorId);
+    useSelectionStore.getState().select({ objectIds: [], stops: [{ connectionId: connection.id, index }] });
   };
 
   return (
@@ -42,7 +44,9 @@ export function ConnectionsPanel({ className }: { className?: string }) {
                 key={connection.id}
                 className={[
                   'group mx-1 flex items-center gap-1 rounded-md pr-1',
-                  connection.id === highlightedId ? 'bg-accent-soft' : 'hover:bg-panel-raised',
+                  selection.stops.some((s) => s.connectionId === connection.id)
+                    ? 'bg-accent-soft'
+                    : 'hover:bg-panel-raised',
                 ].join(' ')}
               >
                 <button
