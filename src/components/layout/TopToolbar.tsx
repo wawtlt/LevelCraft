@@ -26,7 +26,7 @@ const TOOLS: ReadonlyArray<{
 ];
 
 function Divider() {
-  return <div className="mx-1.5 h-5 w-px bg-line" aria-hidden="true" />;
+  return <div className="mx-1.5 h-5 w-px shrink-0 bg-line" aria-hidden="true" />;
 }
 
 export function TopToolbar() {
@@ -47,12 +47,17 @@ export function TopToolbar() {
   const [dialog, setDialog] = useState<'projects' | 'export' | null>(null);
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line bg-panel px-2">
-      <div className="mr-2 flex items-center gap-2 pl-1">
-        <div className="grid h-6 w-6 place-items-center rounded-md bg-accent text-[11px] font-bold text-white">
+    // Narrow windows: the app name and save-status text collapse, the project name field
+    // shrinks, and below ~720 px the toolbar scrolls sideways instead of overlapping.
+    <header className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line bg-panel px-2 [scrollbar-width:thin]">
+      <div className="mr-2 flex shrink-0 items-center gap-2 pl-1">
+        <div
+          className="grid h-6 w-6 place-items-center rounded-md bg-accent text-[11px] font-bold text-white"
+          title={t('app.name')}
+        >
           LC
         </div>
-        <span className="text-sm font-semibold tracking-tight">{t('app.name')}</span>
+        <span className="hidden text-sm font-semibold tracking-tight lg:inline">{t('app.name')}</span>
       </div>
 
       <Divider />
@@ -68,7 +73,7 @@ export function TopToolbar() {
       <IconButton icon="redo" label={t('toolbar.redo')} onClick={redo} disabled={!canRedo} />
 
       <Divider />
-      <div role="group" aria-label={t('toolbar.tools')} className="flex items-center gap-0.5">
+      <div role="group" aria-label={t('toolbar.tools')} className="flex shrink-0 items-center gap-0.5">
         {TOOLS.map((tool) => (
           <IconButton
             key={tool.id}
@@ -86,7 +91,7 @@ export function TopToolbar() {
       <IconButton icon="magnet" label={t('toolbar.snap')} active={snapToGrid} onClick={toggleSnap} />
 
       <Divider />
-      <div role="group" aria-label={t('toolbar.zoom')} className="flex items-center">
+      <div role="group" aria-label={t('toolbar.zoom')} className="flex shrink-0 items-center">
         <IconButton icon="minus" label={t('toolbar.zoomOut')} onClick={() => zoomStep(-1)} disabled={zoom <= MIN_ZOOM} />
         <button
           type="button"
@@ -94,7 +99,7 @@ export function TopToolbar() {
           title={t('toolbar.resetView')}
           aria-label={t('toolbar.resetView')}
           data-testid="zoom-level"
-          className="h-7 w-12 rounded-md text-center font-mono text-xs text-fg-muted tabular-nums hover:bg-panel-raised hover:text-fg"
+          className="h-7 w-12 shrink-0 rounded-md text-center font-mono text-xs text-fg-muted tabular-nums hover:bg-panel-raised hover:text-fg"
         >
           {Math.round(zoom * 100)}%
         </button>
@@ -102,8 +107,8 @@ export function TopToolbar() {
       </div>
 
       <Divider />
-      <label className="flex items-center gap-1.5 pr-1 text-fg-muted">
-        <Icon name="globe" size={14} />
+      <label className="flex shrink-0 items-center gap-1.5 pr-1 text-fg-muted">
+        <Icon name="globe" size={14} className="hidden lg:block" />
         <select
           aria-label={t('toolbar.language')}
           value={i18n.language}

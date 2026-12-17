@@ -14,17 +14,18 @@ export function CanvasStatusBar() {
   return (
     <div
       data-testid="canvas-status"
-      className="pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-center gap-4 border-t border-line bg-panel/85 px-3 font-mono text-[11px] text-fg-muted backdrop-blur-sm"
+      // @container: items adapt to the canvas width (narrow windows), never wrap.
+      className="@container pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-center gap-4 overflow-hidden border-t border-line bg-panel/85 px-3 font-mono text-[11px] whitespace-nowrap text-fg-muted backdrop-blur-sm"
     >
-      <span data-testid="pointer-position" className="min-w-40 tabular-nums">
+      <span data-testid="pointer-position" className="shrink-0 tabular-nums @md:min-w-40">
         {pointer ? `X ${formatNumber(pointer.x, 2)}  Y ${formatNumber(pointer.y, 2)}` : 'X —  Y —'}
       </span>
-      <span data-testid="active-floor" className="truncate text-fg">
+      <span data-testid="active-floor" className="min-w-0 truncate text-fg">
         {t('status.floor', { name: floorName })}
       </span>
       <span className="flex-1" />
-      <span>{t('status.grid', { size: formatNumber(gridSize) })}</span>
-      <span>{snapToGrid ? t('status.snapOn') : t('status.snapOff')}</span>
+      <span className="hidden shrink-0 @lg:inline">{t('status.grid', { size: formatNumber(gridSize) })}</span>
+      <span className="hidden min-w-0 truncate @sm:inline">{snapToGrid ? t('status.snapOn') : t('status.snapOff')}</span>
     </div>
   );
 }

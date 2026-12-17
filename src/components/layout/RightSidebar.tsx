@@ -6,7 +6,7 @@ export function RightSidebar() {
   const { t } = useTranslation();
 
   return (
-    <aside aria-label={t('properties.title')} className="flex w-72 shrink-0 flex-col border-l border-line bg-panel">
+    <aside aria-label={t('properties.title')} className="flex w-60 shrink-0 flex-col xl:w-72 border-l border-line bg-panel">
       <PanelSection title={t('properties.title')} icon="sliders" className="min-h-0 flex-1">
         <PropertiesPanel />
       </PanelSection>

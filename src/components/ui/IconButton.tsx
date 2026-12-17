@@ -27,7 +27,7 @@ export function IconButton({ icon, label, onClick, active, notImplemented, disab
       disabled={isDisabled}
       onClick={onClick}
       className={[
-        'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors',
+        'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-35',
         active
           ? 'bg-accent-soft text-accent'

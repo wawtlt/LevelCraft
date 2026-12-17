@@ -57,3 +57,29 @@ test('undo and redo are disabled until there is something to undo', async ({ pag
   await expect(page.getByRole('button', { name: 'Redo (Ctrl+Shift+Z)' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Save (Ctrl+S)' })).toBeEnabled();
 });
+
+for (const width of [800, 1024]) {
+  test(`toolbar controls do not overlap at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/');
+    const header = page.getByRole('banner');
+    const boxes = await header
+      .locator('button, input, select')
+      .evaluateAll((elements) =>
+        elements
+          .filter((e) => e.getClientRects().length > 0 && !e.closest('dialog'))
+          .map((e) => {
+            const r = e.getBoundingClientRect();
+            return { name: e.getAttribute('aria-label') ?? e.textContent ?? '', left: r.left, right: r.right, width: r.width };
+          }),
+      );
+    expect(boxes.length).toBeGreaterThan(15);
+    const headerBox = await header.boundingBox();
+    for (const [i, box] of boxes.entries()) {
+      expect(box.width, `${box.name} keeps its size`).toBeGreaterThanOrEqual(24);
+      expect(box.right, `${box.name} is inside the toolbar`).toBeLessThanOrEqual(headerBox!.x + headerBox!.width + 0.5);
+      const next = boxes[i + 1];
+      if (next) expect(next.left, `${next.name} starts after ${box.name}`).toBeGreaterThanOrEqual(box.right - 0.5);
+    }
+  });
+}

@@ -31,7 +31,7 @@ export function ProjectTitle() {
   };
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-[6rem] shrink items-center gap-2">
       <input
         type="text"
         aria-label={t('project.nameLabel')}
@@ -48,16 +48,17 @@ export function ProjectTitle() {
           }
         }}
         size={Math.max(8, Math.min(32, textColumns((draft ?? name) || t('project.untitled')) + 1))}
-        className="h-7 min-w-0 rounded-md border border-transparent bg-transparent px-1.5 text-xs text-fg outline-none placeholder:text-fg-subtle hover:border-line focus:border-accent focus:bg-panel-raised"
+        className="h-7 w-full min-w-0 rounded-md border border-transparent bg-transparent px-1.5 text-xs text-fg outline-none placeholder:text-fg-subtle hover:border-line focus:border-accent focus:bg-panel-raised"
       />
       <span
         data-testid="save-status"
         data-status={status}
-        title={t('project.statusHint')}
+        title={`${t(`project.status.${status}`)} — ${t('project.statusHint')}`}
         className="flex shrink-0 items-center gap-1.5 text-[11px] text-fg-subtle"
       >
         <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[status]}`} aria-hidden="true" />
-        {t(`project.status.${status}`)}
+        {/* Narrow windows show only the colored dot; the text stays for screen readers. */}
+        <span className="sr-only xl:not-sr-only">{t(`project.status.${status}`)}</span>
       </span>
     </div>
   );

@@ -18,7 +18,7 @@ export function LeftSidebar() {
   return (
     <aside
       aria-label={`${t('floors.title')} / ${t('objects.title')} / ${t('connections.title')}`}
-      className="flex w-64 shrink-0 flex-col border-r border-line bg-panel"
+      className="flex w-56 shrink-0 flex-col xl:w-64 border-r border-line bg-panel"
     >
       <FloorsPanel className="h-[40%] border-b border-line" />
 
