@@ -109,8 +109,14 @@ agents) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing things.
 | 6 | Test hardening, release preparation | Done |
 | 7 | Pixel images: image library, pictures on objects, shapes / pixel / combined view | Done (unreleased) |
 | 8 | Notes, link lines and gimmick design | Done (unreleased) |
-| 9 | More UI languages (zh-CN, zh-TW, ko, es, fr, de, pt, ru) | Planned |
-| 10 | Co-editing on the local network (host + share key) | Planned |
+| 9 | Genres, object library (FPS / TPS, racing, horror, RPG kits), custom object types | Done (unreleased) |
+| 10 | Routes and measurement: paths, racing line, distances, units, sight lines | Planned |
+| 11 | Layers, draw order, image library tags / search | Planned |
+| 12 | Phone and tablet layouts, touch gestures | Planned |
+| 13 | Map templates (built-in and your own) | Planned |
+| 14 | Backups, restore, map comparison | Planned |
+| 15 | More UI languages (zh-CN, zh-TW, ko, es, fr, de, pt, ru), PWA / offline | Planned |
+| 16 | Co-editing on the local network (host + share key) | Planned |
 
 Ideas after 0.1.0: copy / paste, more object shapes, moving objects between floors,
 showing the floor below as a faint overlay, engine-specific exporters built on the JSON

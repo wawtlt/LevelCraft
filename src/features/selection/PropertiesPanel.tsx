@@ -8,6 +8,7 @@ import type { StopRef } from '@/core/model/edit';
 import type { Connection, MapObject } from '@/core/model/schema';
 import { itemCount, linkIdsOf, noteIdsOf } from '@/core/model/edit';
 import { ObjectPictureFields } from '@/features/assets/ObjectPictureFields';
+import { hasTypeFields, ObjectsTypePicker, ObjectTypeFieldValues, ObjectTypePicker } from '@/features/objectTypes/ObjectTypeFields';
 import { ItemLinks, LinkProperties } from '@/features/links/LinkFields';
 import { NoteProperties } from '@/features/notes/NoteProperties';
 import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
@@ -48,10 +49,16 @@ function ObjectProperties({ object, floorName }: { object: MapObject; floorName:
         <FieldRow label={t('properties.name')}>
           <TextField label={t('properties.name')} testId="prop-name" value={object.name} onCommit={(name) => update({ name })} />
         </FieldRow>
+        <ObjectTypePicker object={object} />
         <FieldRow label={t('properties.floor')}>
           <span className="text-xs text-fg">{floorName}</span>
         </FieldRow>
       </Section>
+      {hasTypeFields(object) && (
+        <Section title={t('properties.typeFields')}>
+          <ObjectTypeFieldValues object={object} />
+        </Section>
+      )}
       <Section title={t('properties.position')}>
         <div className="grid grid-cols-2 gap-2">
           <NumberField label={t('properties.x')} testId="prop-x" value={object.x} onCommit={(x) => update({ x })} />
@@ -223,6 +230,7 @@ export function PropertiesPanel() {
           })}
         </p>
         <p className="text-[11px] leading-relaxed text-fg-subtle">{t('properties.shortcuts')}</p>
+        {selection.objectIds.length > 1 && <ObjectsTypePicker objectIds={selection.objectIds} />}
       </Section>
       <div className="px-3 py-3">
         <DangerButton

@@ -61,3 +61,11 @@ describe('nextObjectName', () => {
     expect(nextObjectName('矩形', ['矩形 2', '矩形 x', 'Rectangle 5'])).toBe('矩形 3');
   });
 });
+
+describe('clickRect with an object type size', () => {
+  it('puts the top-left corner on the clicked cell (snap) or centers on the pointer', () => {
+    expect(clickRect({ x: 2.4, y: 3.7 }, { gridSize: 1, snap: true }, { width: 6, height: 4 })).toEqual({ x: 5, y: 5, width: 6, height: 4 });
+    expect(clickRect({ x: 2.4, y: 3.7 }, { gridSize: 1, snap: false }, { width: 1, height: 1 })).toEqual({ x: 2.4, y: 3.7, width: 1, height: 1 });
+    expect(clickRect({ x: 2.4, y: 3.7 }, { gridSize: 1, snap: true }, { width: 1, height: 1 })).toEqual(clickRect({ x: 2.4, y: 3.7 }, { gridSize: 1, snap: true }));
+  });
+});

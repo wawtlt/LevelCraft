@@ -7,6 +7,24 @@ format may still change; every change comes with an automatic migration.
 
 ## [Unreleased]
 
+### Genres and object types
+
+- Project genres and game modes (FPS, TPS, racing, horror, RPG, action and more, or your
+  own). The genre chooses which kits the object library offers; maps work without one.
+- Object library (right sidebar, next to the image library) with built-in kits: Common,
+  FPS / TPS (spawns per team, bomb sites, capture points, cover, choke points, danger /
+  safe zones…), Racing (start / finish line, numbered checkpoints and track points, pit
+  area, boost pads…), Horror (killer / survivor spawns, patrol points, traps, hiding spots,
+  key items…), RPG / Action (NPC / enemy / boss spawns, quests, treasure, teleports…).
+- Pick a type and click (type's size) or drag on the map; Esc stops. Objects of a type are
+  drawn as solid boxes, dashed areas or round markers with an icon; numbered types show
+  their number.
+- Your own object types: name, category, shape, icon, color, default size, description and
+  custom fields (text, number, yes / no, choice, color; optional numbering). Types can be
+  exported and imported between projects.
+- Type and field values in the properties panel; one type for several objects at once.
+- Note search; "Event flow" link line type.
+
 ### Pixel images
 
 - Image library (right sidebar): import PNG, JPEG, WebP and SVG images (button or drag
@@ -34,6 +52,8 @@ format may still change; every change comes with an automatic migration.
 
 ### Files
 
+- Project file format version 4 (`genres`, `modes`, `objectTypes`, `objects[].typeId`).
+  Older files are migrated automatically.
 - Project file format version 3 (`notes`, `links`). Older files are migrated
   automatically.
 - Project file format version 2 (`assets`, optional `objects[].image`). Version 1 files

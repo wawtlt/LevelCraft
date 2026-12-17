@@ -51,6 +51,11 @@ function handleSelectionKey(e: KeyboardEvent): boolean {
   const { selection, clear } = useSelectionStore.getState();
   const projectStore = useProjectStore.getState();
   if (e.key === 'Escape') {
+    // Placing an object type: Escape stops placing.
+    if (useUiStore.getState().placeType) {
+      useUiStore.getState().setPlaceType(null);
+      return true;
+    }
     // In the connection tool Escape belongs to the tool (ends the current connection).
     if (useUiStore.getState().activeTool === 'connect' && useConnectionToolStore.getState().draft) return false;
     if (isEmptyItems(selection)) return false;

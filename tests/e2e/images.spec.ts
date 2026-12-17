@@ -50,6 +50,8 @@ const tiles = { name: 'floor-tiles.png', mimeType: 'image/png', buffer: png(64, 
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  // The image library shares the lower right panel with the object library.
+  await page.getByTestId('library-tab-images').click();
 });
 
 test('images are imported into the library and placed on the map', async ({ page }) => {
@@ -130,7 +132,7 @@ test('JSON export embeds the images and imports again with them', async ({ page 
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
   const text = await readFile(await (await downloadEvent).path(), 'utf8');
   const data = JSON.parse(text) as { schemaVersion: number; assets: Array<{ blobId: string }>; images: Record<string, string> };
-  expect(data.schemaVersion).toBe(3);
+  expect(data.schemaVersion).toBe(4);
   expect(data.assets).toHaveLength(1);
   expect(data.images[data.assets[0]!.blobId]).toMatch(/^data:image\/png;base64,/);
 

@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PanelSection } from '@/components/layout/PanelSection';
 import { TextField } from '@/components/ui/Fields';
@@ -107,7 +107,7 @@ function AssetRow({ asset, onReplace, onError }: { asset: PixelAsset; onReplace:
  * The project's picture library: import (button or drop), rename, replace, delete, assign to
  * the selected objects or place as a new object. Every change is one undo step.
  */
-export function AssetLibraryPanel({ className }: { className?: string }) {
+export function AssetLibraryPanel({ className, heading }: { className?: string; heading?: ReactNode }) {
   const { t } = useTranslation();
   const assets = useProjectStore((s) => s.project.assets);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -169,6 +169,7 @@ export function AssetLibraryPanel({ className }: { className?: string }) {
   return (
     <PanelSection
       title={t('assets.title')}
+      heading={heading}
       icon="image"
       className={className}
       actions={<IconButton icon="plus" label={t('assets.import')} onClick={() => fileInput.current?.click()} />}

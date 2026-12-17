@@ -8,10 +8,16 @@ import { CONNECTION_KINDS, validateConnection } from './connectionRules';
  *   1: floors, objects, connections (v0.1.0)
  *   2: image library (`assets`) and optional `image` on objects
  *   3: notes and link lines (`notes`, `links`)
+ *   4: genres / game modes, object types (`genres`, `modes`, `objectTypes`, `objects[].typeId`)
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
-export const LINK_TYPES = ['relation', 'trigger', 'dependency', 'route', 'custom'] as const;
+/** How an object of a type is drawn: solid box, dashed area, or round point marker. */
+export const OBJECT_SHAPES = ['box', 'zone', 'marker'] as const;
+/** Value kinds of an object type's custom fields (values live in `object.properties`). */
+export const FIELD_KINDS = ['text', 'number', 'boolean', 'select', 'color'] as const;
+
+export const LINK_TYPES = ['relation', 'trigger', 'dependency', 'route', 'eventFlow', 'custom'] as const;
 export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
 export const LINK_END_KINDS = ['object', 'note'] as const;
 
@@ -75,6 +81,49 @@ export const ObjectImageSchema = z.object({
   clip: z.boolean(),
 });
 
+/** Property keys: identifier-like, so they map cleanly onto engine data later. */
+export const FIELD_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+
+/**
+ * A custom field of an object type. Values are stored in `object.properties[key]`, so an
+ * object keeps its values even when its type is removed or changed.
+ */
+export const ObjectTypeFieldSchema = z.object({
+  key: z.string().regex(FIELD_KEY_PATTERN, 'Expected a key like "team" or "spawn_order"'),
+  label: z.string(),
+  kind: z.enum(FIELD_KINDS),
+  /** Choices of a `select` field (empty for other kinds). */
+  options: z.array(z.string()),
+  /** Value given to new objects of the type. */
+  default: z.union([z.string(), z.number(), z.boolean()]),
+  /** Number fields only: new objects get the highest value of their type + 1 (checkpoint order). */
+  sequence: z.boolean(),
+});
+
+/**
+ * A kind of object in this project (Player Spawn, Checkpoint, Wall, a user's own "Lever"...).
+ * Built-in genre kits are templates in code; the first time one of their types is used it is
+ * copied here (`source` remembers where from), so a project file is self-contained and its
+ * types can be edited like user-made ones.
+ */
+export const ObjectTypeSchema = z.object({
+  id: Id,
+  name: z.string(),
+  /** Free grouping label ("Spawns", "Track"...); "" = none. */
+  category: z.string(),
+  shape: z.enum(OBJECT_SHAPES),
+  /** Map icon id (see mapIcons.ts); "" = no icon. Unknown ids draw no icon. */
+  icon: z.string(),
+  color: HexColor,
+  description: z.string(),
+  /** Size of a newly placed object, map units. */
+  width: Positive,
+  height: Positive,
+  fields: z.array(ObjectTypeFieldSchema),
+  /** Built-in template this type was copied from ("shooter.bombSite"), "" = user-made. */
+  source: z.string(),
+});
+
 /**
  * A placed object. Position is the **center** in logical map units (fractions allowed),
  * size is in map units, rotation is in degrees, clockwise (y axis points down).
@@ -92,6 +141,8 @@ export const MapObjectSchema = z.object({
   fill: HexColor,
   /** Optional picture for pixel view. */
   image: ObjectImageSchema.optional(),
+  /** Object type (→ objectTypes[].id); none = plain shape. */
+  typeId: Id.optional(),
   /** Free-form, engine-specific data. LevelCraft never interprets it. */
   properties: z.record(z.string(), z.unknown()),
 });
@@ -178,6 +229,11 @@ export const ProjectSchema = z
     assets: z.array(PixelAssetSchema),
     notes: z.array(NoteSchema),
     links: z.array(LinkSchema),
+    /** Game genres the map is designed for (built-in ids like "fps" or free text); may be empty. */
+    genres: z.array(z.string()),
+    /** Game modes (built-in ids like "fps.bombDefusal" or free text); may be empty. */
+    modes: z.array(z.string()),
+    objectTypes: z.array(ObjectTypeSchema),
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
@@ -233,6 +289,34 @@ export const ProjectSchema = z
           code: 'custom',
           message: `Object image refers to unknown asset "${object.image.assetId}"`,
           path: ['objects', index, 'image', 'assetId'],
+        });
+      }
+    });
+
+    const typeIds = new Set<string>();
+    project.objectTypes.forEach((type, index) => {
+      if (typeIds.has(type.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate object type id "${type.id}"`, path: ['objectTypes', index, 'id'] });
+      }
+      typeIds.add(type.id);
+      const keys = new Set<string>();
+      type.fields.forEach((field, fieldIndex) => {
+        if (keys.has(field.key)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Duplicate field key "${field.key}"`,
+            path: ['objectTypes', index, 'fields', fieldIndex, 'key'],
+          });
+        }
+        keys.add(field.key);
+      });
+    });
+    project.objects.forEach((object, index) => {
+      if (object.typeId !== undefined && !typeIds.has(object.typeId)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Object refers to unknown type "${object.typeId}"`,
+          path: ['objects', index, 'typeId'],
         });
       }
     });
@@ -295,6 +379,11 @@ export type Link = z.infer<typeof LinkSchema>;
 export type LinkType = Link['type'];
 export type LineStyle = Link['style'];
 export type MapObjectKind = MapObject['kind'];
+export type ObjectType = z.infer<typeof ObjectTypeSchema>;
+export type ObjectTypeField = z.infer<typeof ObjectTypeFieldSchema>;
+export type ObjectShape = ObjectType['shape'];
+export type FieldKind = ObjectTypeField['kind'];
+export type FieldValue = ObjectTypeField['default'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
 

@@ -3,6 +3,8 @@ import { addConnection } from '@/core/model/connections';
 import { addFloor } from '@/core/model/floors';
 import { addAsset, setObjectImage } from '@/core/model/assets';
 import { addLink, addNote, createLink, createNote } from '@/core/model/notes';
+import { addObjectType, createObjectType, setObjectsType } from '@/core/model/objectTypes';
+import { mapIconPath } from '@/features/objectTypes/mapIcons';
 import { addObject, createProject } from '@/core/model/project';
 import type { Project } from '@/core/model/schema';
 import { escapeXml, exportFileName, exportPixelSize, floorImageBlobIds, num, projectExportBounds, renderFloorSvg } from './svg';
@@ -228,5 +230,35 @@ describe('notes and link lines in SVG export', () => {
     expect(svg).not.toContain('data-link-id');
     const { project } = annotated();
     expect(projectExportBounds(project, 0, { notes: true }).maxX).toBeGreaterThan(projectExportBounds(project, 0).maxX);
+  });
+});
+
+describe('object types in SVG export', () => {
+  it('draws markers, areas, icons and sequence numbers, with type data attributes', () => {
+    const { project, g } = sample();
+    let next = addObjectType(
+      project,
+      createObjectType(
+        {
+          name: 'Checkpoint',
+          shape: 'marker',
+          icon: 'flag',
+          color: '#facc15',
+          fields: [{ key: 'order', label: 'Order', kind: 'number', options: [], default: 1, sequence: true }],
+        },
+        () => 'cp',
+      ),
+    );
+    next = addObjectType(next, createObjectType({ name: 'Danger', shape: 'zone', icon: 'warning', color: '#ef4444' }, () => 'dz'));
+    next = setObjectsType(next, ['hall'], 'cp');
+    next = addObject(next, { ...next.objects[0]!, id: 'zone', name: 'Zone', typeId: undefined, properties: {} });
+    next = setObjectsType(next, ['zone'], 'dz');
+    const svg = renderFloorSvg(next, { floorId: g, bounds: projectExportBounds(next), grid: false, title: '' });
+    expect(svg).toContain('data-type-id="cp" data-type="Checkpoint"');
+    expect(svg).toMatch(/<ellipse rx=/);
+    expect(svg).toContain(`d="${mapIconPath('flag')}"`);
+    expect(svg).toMatch(/font-weight="bold"[^>]*>1<\/text>/);
+    expect(svg).toContain('data-type-id="dz"');
+    expect(svg).toMatch(/data-type-id="dz"[^]*stroke-dasharray=/);
   });
 });

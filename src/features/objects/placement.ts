@@ -25,13 +25,16 @@ export function dragRect(start: Point, end: Point, options: PlacementOptions): C
 }
 
 /**
- * Rectangle placed by a single click at `point` (world coordinates).
- * Snap on: fills the grid cell under the pointer. Snap off: a one-cell square centered on the pointer.
+ * Rectangle placed by a single click at `point` (world coordinates), one grid cell by default
+ * or `size` (an object type's size). Snap on: the top-left corner is the grid cell under the
+ * pointer (a one-cell object fills it). Snap off: centered on the pointer.
  */
-export function clickRect(point: Point, options: PlacementOptions): CenterRect {
-  const size = options.gridSize;
-  if (!options.snap) return { x: point.x, y: point.y, width: size, height: size };
-  const left = Math.floor(point.x / size) * size;
-  const top = Math.floor(point.y / size) * size;
-  return { x: left + size / 2, y: top + size / 2, width: size, height: size };
+export function clickRect(point: Point, options: PlacementOptions, size?: { width: number; height: number }): CenterRect {
+  const width = size?.width ?? options.gridSize;
+  const height = size?.height ?? options.gridSize;
+  if (!options.snap) return { x: point.x, y: point.y, width, height };
+  const cell = options.gridSize;
+  const left = Math.floor(point.x / cell) * cell;
+  const top = Math.floor(point.y / cell) * cell;
+  return { x: left + width / 2, y: top + height / 2, width, height };
 }

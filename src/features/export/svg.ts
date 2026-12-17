@@ -5,6 +5,16 @@ import { clean, rectBounds, type Bounds } from '@/core/geometry/transform';
 import { stopsOnFloor } from '@/core/model/connections';
 import { objectsOnFloor } from '@/core/model/project';
 import type { Link, MapObject, Note, Project } from '@/core/model/schema';
+import { mapIconPath } from '@/features/objectTypes/mapIcons';
+import {
+  BADGE_FONT_PX,
+  ICON_STROKE_PX,
+  iconSize,
+  MARKER_ICON_COLOR,
+  sequenceBadge,
+  SHAPE_FILL_ALPHA,
+  ZONE_DASH_PX,
+} from '@/features/objectTypes/typeStyle';
 import { layoutLinks } from '@/features/links/linkLayout';
 import { LINE_DASH, LINK_LABEL_FONT, MIN_LABELED_LENGTH } from '@/features/links/linkStyle';
 import {
@@ -231,10 +241,13 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     );
   };
 
+  const types = new Map(project.objectTypes.map((type) => [type.id, type]));
   const objects = objectsOnFloor(project, floor.id).map((o) => {
+    const type = o.typeId === undefined ? undefined : types.get(o.typeId);
     const attrs = [
       `data-id="${escapeXml(o.id)}"`,
       `data-name="${escapeXml(o.name)}"`,
+      ...(type ? [`data-type-id="${escapeXml(type.id)}"`, `data-type="${escapeXml(type.name)}"`] : []),
       `data-x="${num(o.x)}"`,
       `data-y="${num(o.y)}"`,
       `data-width="${num(o.width)}"`,
@@ -245,16 +258,43 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     const box = `x="${num(-o.width / 2)}" y="${num(-o.height / 2)}" width="${num(o.width)}" height="${num(o.height)}"`;
     // Same rules as the canvas: pixel view hides the shape of pictured objects, combined
     // view keeps only its outline.
-    const shape =
-      picture && view === 'pixel'
-        ? ''
-        : picture
-          ? `<rect ${box} fill="none" stroke="${o.fill}" stroke-width="${stroke}"/>`
-          : `<rect ${box} fill="${o.fill}" fill-opacity="${canvasTheme.objectFillAlpha}" stroke="${o.fill}" stroke-width="${stroke}"/>`;
-    return (
+    const kind = type?.shape ?? 'box';
+    const paint = picture
+      ? `fill="none" stroke="${o.fill}"`
+      : `fill="${o.fill}" fill-opacity="${SHAPE_FILL_ALPHA[kind]}" stroke="${o.fill}"`;
+    let shape = '';
+    if (!(picture && view === 'pixel')) {
+      if (kind === 'marker') {
+        const hw = o.width / 2;
+        const hh = o.height / 2;
+        shape =
+          `<ellipse rx="${num(hw)}" ry="${num(hh)}" ${paint} stroke-width="${stroke}"/>` +
+          `<path d="M${num(-hw * 0.28)} ${num(-hh * 0.86)}L0 ${num(-hh * 1.22)}L${num(hw * 0.28)} ${num(-hh * 0.86)}z" fill="${o.fill}"/>`;
+      } else {
+        const dash = kind === 'zone' ? ` stroke-dasharray="${ZONE_DASH_PX.map((d) => num(d / px)).join(' ')}"` : '';
+        shape = `<rect ${box} ${paint} stroke-width="${stroke}"${dash}/>`;
+      }
+    }
+    // Icon and sequence number stay upright (outside the rotated group), as on the canvas.
+    let overlay = '';
+    const iconPath = type ? mapIconPath(type.icon) : null;
+    const size = iconPath && shape ? iconSize(o, kind, px) : 0;
+    if (iconPath && size > 0) {
+      overlay += `<path class="icon" d="${iconPath}" transform="translate(${num(o.x - size / 2)} ${num(o.y - size / 2)}) scale(${num(size / 24)})" fill="none" stroke="${kind === 'marker' ? MARKER_ICON_COLOR : o.fill}" stroke-width="${num((ICON_STROKE_PX / px) * (24 / size))}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    const badge = sequenceBadge(o, type);
+    if (badge !== null && shape) {
+      const r = (BADGE_FONT_PX * 0.85) / px;
+      const bx = o.x + o.width / 2;
+      const by = o.y - o.height / 2;
+      overlay +=
+        `<circle cx="${num(bx)}" cy="${num(by)}" r="${num(r)}" fill="${canvasTheme.background}" stroke="${o.fill}" stroke-width="${num(1 / px)}"/>` +
+        `<text x="${num(bx)}" y="${num(by)}" font-size="${num(BADGE_FONT_PX / px)}" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="${o.fill}">${escapeXml(badge)}</text>`;
+    }
+    const object =
       `<g ${attrs} transform="translate(${num(o.x)} ${num(o.y)}) rotate(${num(o.rotation)})">` +
-      `<title>${escapeXml(o.name)}</title>${picture}${shape}</g>`
-    );
+      `<title>${escapeXml(type ? `${o.name} (${type.name})` : o.name)}</title>${picture}${shape}</g>`;
+    return overlay ? `${object}<g class="object-overlay" data-for="${escapeXml(o.id)}">${overlay}</g>` : object;
   });
 
   let annotations = '';

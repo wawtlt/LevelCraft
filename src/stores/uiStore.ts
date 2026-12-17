@@ -3,6 +3,12 @@ import { create } from 'zustand';
 export type ToolId = 'select' | 'pan' | 'rect' | 'connect' | 'note' | 'link';
 
 /**
+ * Object type armed in the object library: the rectangle tool then places objects of it.
+ * Kit types are copied into the project on first use.
+ */
+export type PlaceType = { kind: 'kit'; kitId: string; key: string } | { kind: 'type'; typeId: string };
+
+/**
  * Notes and link lines: show (normal), focus (objects faded so the design notes stand out),
  * hide (map only). UI only, remembered.
  */
@@ -19,6 +25,10 @@ export const VIEW_MODES = ['shapes', 'pixel', 'combined'] as const;
 export type ViewMode = (typeof VIEW_MODES)[number];
 
 const VIEW_MODE_KEY = 'levelcraft.viewMode';
+
+export const LIBRARY_TABS = ['objects', 'images'] as const;
+export type LibraryTab = (typeof LIBRARY_TABS)[number];
+const LIBRARY_TAB_KEY = 'levelcraft.libraryTab';
 
 function stored<T extends string>(key: string, values: readonly T[], fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -60,6 +70,15 @@ interface UiState {
   annotations: AnnotationMode;
   setAnnotations: (mode: AnnotationMode) => void;
   setActiveTool: (tool: ToolId) => void;
+  placeType: PlaceType | null;
+  /** Lower right sidebar: object library or image library. */
+  libraryTab: LibraryTab;
+  setLibraryTab: (tab: LibraryTab) => void;
+  /** Object type open in the type editor, or null. */
+  editingTypeId: string | null;
+  setEditingTypeId: (typeId: string | null) => void;
+  /** Arms a type (rectangle tool) or disarms it (back to the select tool). */
+  setPlaceType: (type: PlaceType | null) => void;
   toggleGrid: () => void;
   toggleSnap: () => void;
   setSpacePan: (active: boolean) => void;
@@ -85,7 +104,17 @@ export const useUiStore = create<UiState>()((set) => ({
     remember(ANNOTATION_KEY, annotations);
     set({ annotations });
   },
-  setActiveTool: (activeTool) => set({ activeTool }),
+  // Picking any tool ends placing a type.
+  setActiveTool: (activeTool) => set({ activeTool, placeType: null }),
+  placeType: null,
+  libraryTab: stored(LIBRARY_TAB_KEY, LIBRARY_TABS, 'objects'),
+  setLibraryTab: (libraryTab) => {
+    remember(LIBRARY_TAB_KEY, libraryTab);
+    set({ libraryTab });
+  },
+  editingTypeId: null,
+  setEditingTypeId: (editingTypeId) => set({ editingTypeId }),
+  setPlaceType: (placeType) => set(placeType ? { placeType, activeTool: 'rect' } : { placeType: null, activeTool: 'select' }),
   toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
   toggleSnap: () => set((s) => ({ snapToGrid: !s.snapToGrid })),
   setSpacePan: (spacePan) => set({ spacePan }),

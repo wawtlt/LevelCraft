@@ -21,6 +21,9 @@ export function createProject(options: { name: string; newId?: IdGenerator }): P
     assets: [],
     notes: [],
     links: [],
+    genres: [],
+    modes: [],
+    objectTypes: [],
   };
 }
 

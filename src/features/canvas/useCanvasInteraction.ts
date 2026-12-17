@@ -110,6 +110,8 @@ function cursorForHit(hit: Hit | null): CanvasCursor {
 export interface CanvasActions {
   /** Rectangle tool: a rectangle was drawn or clicked. */
   onPlaceRect: (rect: CenterRect) => void;
+  /** Size of a click-placed object (the armed object type's), or null for one grid cell. */
+  placeSize: () => { width: number; height: number } | null;
   /** Connection tool: a point was clicked (already snapped when snapping applies). */
   onPlacePoint: (point: Point) => void;
   /** Note tool: a note area was drawn or clicked (click: top-left corner of a default note). */
@@ -383,7 +385,9 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
       actions.onPlaceNote(click ? null : dragRect(g.startWorld, world, options), snapPoint(g.startWorld, options.gridSize, options.snap));
     } else if (g.type === 'draw') {
       const options = placementOptions(e.altKey);
-      const rect = isClick(g.startScreen, screen) ? clickRect(g.startWorld, options) : dragRect(g.startWorld, world, options);
+      const rect = isClick(g.startScreen, screen)
+        ? clickRect(g.startWorld, options, actions.placeSize() ?? undefined)
+        : dragRect(g.startWorld, world, options);
       if (rect) actions.onPlaceRect(rect);
     } else if (g.type === 'link') {
       if (!g.moved) {

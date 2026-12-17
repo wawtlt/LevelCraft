@@ -41,15 +41,32 @@ import {
   type LinkPatch,
   type NotePatch,
 } from '@/core/model/notes';
+import { ensureKitType, type KitTypeText } from '@/core/kits/kitTypes';
+import {
+  addObjectType,
+  findObjectType,
+  importObjectTypes,
+  initialProperties,
+  removeObjectType,
+  renameFieldKey,
+  setObjectProperty,
+  setObjectsType,
+  updateObjectType,
+  type ObjectTypePatch,
+} from '@/core/model/objectTypes';
 import { addObject, createId, createProject, DEFAULT_OBJECT_FILL } from '@/core/model/project';
+import { nextObjectName } from '@/features/objects/naming';
+import type { PlaceType } from '@/stores/uiStore';
 import type {
   Connection,
   ConnectionStop,
   Floor,
   Link,
   LinkType,
+  FieldValue,
   MapObject,
   Note,
+  ObjectType,
   ObjectImage,
   PixelAsset,
   Project,
@@ -93,6 +110,19 @@ interface ProjectState {
   /** Places a rectangle on the active floor and returns it. */
   addRect: (rect: CenterRect, name: string) => MapObject;
   updateObject: (objectId: string, patch: ObjectPatch) => void;
+
+  /** Places an object of a type on the active floor (kit types are copied in on first use). */
+  placeTypedObject: (rect: CenterRect, ref: PlaceType, kitText: (kitId: string, key: string) => KitTypeText) => MapObject;
+  addObjectType: (type: ObjectType) => void;
+  updateObjectType: (typeId: string, patch: ObjectTypePatch) => void;
+  removeObjectType: (typeId: string) => void;
+  /** Renames a field key of a type (throws on an invalid / duplicate key). */
+  renameFieldKey: (typeId: string, oldKey: string, newKey: string) => void;
+  setObjectsType: (objectIds: readonly string[], typeId: string | null) => void;
+  setObjectProperty: (objectId: string, key: string, value: FieldValue) => void;
+  importObjectTypes: (types: readonly ObjectType[]) => { added: number; skipped: number };
+  setGenres: (genres: readonly string[]) => void;
+  setModes: (modes: readonly string[]) => void;
 
   addConnection: (connection: Connection) => void;
   addConnectionStop: (connectionId: string, stop: ConnectionStop) => void;
@@ -230,6 +260,51 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       return object;
     },
     updateObject: (objectId, patch) => commit(updateObject(get().project, objectId, patch)),
+
+    placeTypedObject: (rect, ref, kitText) => {
+      let project = get().project;
+      let type: ObjectType | undefined;
+      if (ref.kind === 'kit') {
+        ({ project, type } = ensureKitType(project, ref.kitId, ref.key, kitText(ref.kitId, ref.key)));
+      } else {
+        type = findObjectType(project, ref.typeId);
+        if (!type) throw new Error(`Unknown object type "${ref.typeId}"`);
+      }
+      const object: MapObject = {
+        id: createId(),
+        floorId: get().activeFloorId,
+        kind: 'rect',
+        name: nextObjectName(type.name, project.objects.map((o) => o.name)),
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        rotation: 0,
+        fill: type.color,
+        typeId: type.id,
+        properties: initialProperties(project, type),
+      };
+      commit(addObject(project, object));
+      return object;
+    },
+    addObjectType: (type) => commit(addObjectType(get().project, type)),
+    updateObjectType: (typeId, patch) => commit(updateObjectType(get().project, typeId, patch)),
+    removeObjectType: (typeId) => commit(removeObjectType(get().project, typeId)),
+    renameFieldKey: (typeId, oldKey, newKey) => {
+      const next = renameFieldKey(get().project, typeId, oldKey, newKey);
+      if (next !== get().project) commit(next);
+    },
+    setObjectsType: (objectIds, typeId) => {
+      if (objectIds.length > 0) commit(setObjectsType(get().project, objectIds, typeId));
+    },
+    setObjectProperty: (objectId, key, value) => commit(setObjectProperty(get().project, objectId, key, value)),
+    importObjectTypes: (types) => {
+      const result = importObjectTypes(get().project, types);
+      if (result.added > 0) commit(result.project);
+      return { added: result.added, skipped: result.skipped };
+    },
+    setGenres: (genres) => commit({ ...get().project, genres: [...new Set(genres.map((g) => g.trim()).filter(Boolean))] }),
+    setModes: (modes) => commit({ ...get().project, modes: [...new Set(modes.map((m) => m.trim()).filter(Boolean))] }),
 
     addConnection: (connection) => commit(addConnection(get().project, connection)),
     addConnectionStop: (connectionId, stop) => commit(addConnectionStop(get().project, connectionId, stop)),

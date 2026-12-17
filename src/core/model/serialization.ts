@@ -24,6 +24,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     notes: Array.isArray(doc.notes) ? doc.notes : [],
     links: Array.isArray(doc.links) ? doc.links : [],
   }),
+  /** v3 → v4: genres, game modes and object types. Existing objects stay untyped. */
+  3: (doc) => ({
+    ...doc,
+    genres: Array.isArray(doc.genres) ? doc.genres : [],
+    modes: Array.isArray(doc.modes) ? doc.modes : [],
+    objectTypes: Array.isArray(doc.objectTypes) ? doc.objectTypes : [],
+  }),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

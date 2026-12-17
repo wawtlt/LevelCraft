@@ -22,12 +22,16 @@ export function NotesList() {
   const selection = useSelectionStore((s) => s.selection);
   const [allFloors, setAllFloors] = useState(false);
   const [category, setCategory] = useState(ALL);
+  const [query, setQuery] = useState('');
   const categories = useMemo(() => noteCategories(project), [project]);
 
   const floors = allFloors ? floorsTopDown(project.floors) : project.floors.filter((f) => f.id === activeFloorId);
   const matches = (c: string) => category === ALL || (category === NONE ? c.trim() === '' : c.trim() === category);
+  const q = query.trim().toLocaleLowerCase();
+  const found = (n: { title: string; body: string; category: string }) =>
+    q === '' || [n.title, n.body, n.category].some((text) => text.toLocaleLowerCase().includes(q));
   const groups = floors
-    .map((floor) => ({ floor, notes: project.notes.filter((n) => n.floorId === floor.id && matches(n.category)) }))
+    .map((floor) => ({ floor, notes: project.notes.filter((n) => n.floorId === floor.id && matches(n.category) && found(n)) }))
     .filter((g) => g.notes.length > 0);
 
   return (
@@ -61,6 +65,16 @@ export function NotesList() {
             </option>
           ))}
         </select>
+      </div>
+      <div className="shrink-0 border-b border-line px-2 py-1.5">
+        <input
+          type="search"
+          aria-label={t('notes.search')}
+          placeholder={t('notes.search')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="h-6 w-full rounded-md border border-line bg-panel-raised px-2 text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-accent"
+        />
       </div>
       {groups.length === 0 ? (
         <EmptyState>{t('notes.empty')}</EmptyState>

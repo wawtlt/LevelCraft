@@ -4,6 +4,7 @@ import { Circle, Group, Layer, Line, Rect, Stage } from 'react-konva';
 import type { CenterRect } from '@/core/geometry/types';
 import { linkIdsOf, noteIdsOf } from '@/core/model/edit';
 import { createLink, createNote, DEFAULT_NOTE_SIZE } from '@/core/model/notes';
+import { findKitType } from '@/core/kits/kits';
 import { objectsOnFloor } from '@/core/model/project';
 import type { Link, LinkEnd, MapObject } from '@/core/model/schema';
 import { layoutLinks, linkTouches } from '@/features/links/linkLayout';
@@ -12,6 +13,8 @@ import { NoteShape } from '@/features/notes/NoteShape';
 import { focusField } from '@/lib/focusField';
 import { imageEntry, useImageCacheVersion } from '@/features/assets/imageStore';
 import { ObjectPicture } from '@/features/assets/ObjectPicture';
+import { kitTypeText } from '@/features/objectTypes/kitText';
+import { ObjectShape } from '@/features/objectTypes/ObjectShape';
 import { ConnectionMarkers } from '@/features/connections/ConnectionMarkers';
 import { ConnectionToolBar } from '@/features/connections/ConnectionToolBar';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
@@ -26,7 +29,6 @@ import {
 } from '@/features/selection/hitTest';
 import { isStopSelected, useSelectionStore } from '@/features/selection/selectionStore';
 import { useElementSize } from '@/hooks/useElementSize';
-import { withAlpha } from '@/lib/format';
 import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore } from '@/stores/uiStore';
 import { canvasTheme } from '@/styles/theme';
@@ -77,8 +79,27 @@ export function MapCanvas() {
   const actions = useMemo<CanvasActions>(
     () => ({
       onPlaceRect: (rect: CenterRect) => {
+        const placeType = useUiStore.getState().placeType;
+        if (placeType) {
+          const object = useProjectStore.getState().placeTypedObject(rect, placeType, kitTypeText);
+          useSelectionStore.getState().select({ objectIds: [object.id], stops: [] });
+          // Kit types become project types on first use: keep placing the project's copy.
+          if (placeType.kind === 'kit' && object.typeId) useUiStore.getState().setPlaceType({ kind: 'type', typeId: object.typeId });
+          return;
+        }
         const names = useProjectStore.getState().project.objects.map((o) => o.name);
         addRect(rect, nextObjectName(t('objectKinds.rect'), names));
+      },
+      placeSize: () => {
+        const placeType = useUiStore.getState().placeType;
+        if (!placeType) return null;
+        const project = useProjectStore.getState().project;
+        const type =
+          placeType.kind === 'type'
+            ? project.objectTypes.find((t) => t.id === placeType.typeId)
+            : (project.objectTypes.find((t) => t.source === `${placeType.kitId}.${placeType.key}`) ??
+              findKitType(placeType.kitId, placeType.key));
+        return type ? { width: type.width, height: type.height } : null;
       },
       onPlacePoint: (point) => useConnectionToolStore.getState().placeStop(point),
       onPlaceNote: (rect, at) => {
@@ -127,6 +148,7 @@ export function MapCanvas() {
 
   const objects = useMemo(() => objectsOnFloor(project, activeFloorId), [project, activeFloorId]);
   const assetById = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
+  const typeById = useMemo(() => new Map(project.objectTypes.map((type) => [type.id, type])), [project.objectTypes]);
 
   /** The picture to draw for an object in the current view mode, once it has loaded. */
   const pictureOf = (object: MapObject) => {
@@ -206,14 +228,11 @@ export function MapCanvas() {
               // nothing disappears. Combined view outlines pictured objects.
               const shape =
                 picture && viewMode === 'pixel' ? null : (
-                  <Rect
-                    {...centered(object)}
-                    rotation={object.rotation}
-                    fill={picture ? undefined : withAlpha(object.fill, canvasTheme.objectFillAlpha)}
-                    stroke={object.fill}
-                    strokeWidth={1}
-                    strokeScaleEnabled={false}
-                    perfectDrawEnabled={false}
+                  <ObjectShape
+                    object={object}
+                    type={object.typeId === undefined ? undefined : typeById.get(object.typeId)}
+                    scale={viewport.scale}
+                    outlineOnly={picture !== null}
                   />
                 );
               return (

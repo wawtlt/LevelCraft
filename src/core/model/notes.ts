@@ -35,6 +35,7 @@ export const LINK_TYPE_DEFAULTS: Record<LinkType, { color: string; style: LineSt
   relation: { color: '#94a3b8', style: 'solid', arrow: false },
   trigger: { color: '#f59e0b', style: 'solid', arrow: true },
   dependency: { color: '#a78bfa', style: 'dashed', arrow: true },
+  eventFlow: { color: '#38bdf8', style: 'solid', arrow: true },
   route: { color: '#34d399', style: 'dotted', arrow: true },
   custom: { color: '#f472b6', style: 'solid', arrow: true },
 };

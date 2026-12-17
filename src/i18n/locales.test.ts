@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GENRE_MODES, GENRES, KIT_CATEGORIES, KITS } from '@/core/kits/kits';
 import { detectLanguage, isLanguage } from './language';
 import { en } from './locales/en';
 import { ja } from './locales/ja';
@@ -63,5 +64,28 @@ describe('detectLanguage', () => {
     expect(isLanguage('ja')).toBe(true);
     expect(isLanguage('EN')).toBe(false);
     expect(isLanguage(1)).toBe(false);
+  });
+});
+
+describe('kit texts', () => {
+  it('every genre, game mode, kit, category, type, field and option has a text', () => {
+    const paths = [
+      ...GENRES.map((g) => `genres.${g}`),
+      ...GENRES.flatMap((g) => GENRE_MODES[g].map((m) => `gameModes.${g}.${m}`)),
+      ...KIT_CATEGORIES.map((c) => `kitCategories.${c}`),
+      ...KITS.flatMap((kit) => [
+        `kits.${kit.id}`,
+        ...kit.types.flatMap((type) => [
+          `kitTypes.${kit.id}.${type.key}`,
+          ...(type.fields ?? []).flatMap((field) => [
+            `kitFields.${field.key}`,
+            ...(field.options ?? []).map((option) => `kitOptions.${option}`),
+          ]),
+        ]),
+      ]),
+    ];
+    for (const messages of [en, ja]) {
+      for (const path of paths) expect(typeof lookup(messages, path), path).toBe('string');
+    }
   });
 });

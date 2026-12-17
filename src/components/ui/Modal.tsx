@@ -33,7 +33,7 @@ export function Modal({ open, title, onClose, children, footer, width = 'w-[28re
       className={`m-auto max-h-[85vh] ${width} max-w-[95vw] rounded-lg border border-line-strong bg-panel-raised p-0 text-fg shadow-2xl backdrop:bg-black/60`}
     >
       {open && (
-        <div className="flex max-h-[85vh] flex-col">
+        <div className="flex max-h-[calc(85vh-2px)] flex-col">
           <h2 id={titleId} className="shrink-0 border-b border-line px-4 py-3 text-sm font-semibold">
             {title}
           </h2>
