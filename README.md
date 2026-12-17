@@ -1,23 +1,74 @@
 # LevelCraft
 
 An open-source, engine-agnostic **2D multi-floor game map editor**. Design basements,
-ground floors and rooftops of a building as one project, with grid-snapped or free
-placement, and export the result for Roblox, Unity, Unreal Engine, Godot or anything else.
+ground floors and rooftops of a building as one project, connect them with stairs,
+elevators, ladders, ramps, drops and warps, and export the result for Roblox, Unity,
+Unreal Engine, Godot or anything else.
 
-> Status: **Phase 5** — canvas (grid, snapping, free placement, zoom/pan, rectangles),
-> multi-floor management, inter-floor connections, object editing, undo/redo, autosave in
-> the browser, JSON import/export and PNG/SVG export. Release preparation is next.
+> Version **0.1.0** — first public version. See [CHANGELOG.md](CHANGELOG.md).
 
-## Getting started
+## Features
 
-Requirements: Node.js 20.19+ (LTS recommended).
+- **Canvas**: grid, snapping (hold <kbd>Alt</kbd> for free placement), zoom around the
+  pointer, panning. Fractional coordinates are kept exactly.
+- **Floors**: floors above, basements and a roof; add, duplicate (with objects), rename,
+  delete. Every floor shares one coordinate system, so (x, y) is the same spot on each.
+- **Connections** between floors: stairs, ladders, ramps (two-way), elevators (any number
+  of floors), drops (one-way, downwards) and warps (same floor allowed, optional one-way).
+- **Editing**: select, multi-select, box select, move, resize, rotate, nudge, delete, a
+  properties panel for exact values, and undo / redo for everything.
+- **Saving**: projects are saved automatically in your browser; several projects can be
+  kept side by side.
+- **Files**: JSON project files (validated, versioned) and PNG / SVG images per floor.
+- **Languages**: English and Japanese.
+
+Everything runs in the browser. Nothing is uploaded anywhere.
+
+## Quick start
+
+Requirements: [Node.js](https://nodejs.org/) 20.19 or newer.
 
 ```bash
 npm install
-npm run dev
+npm run dev        # then open http://localhost:5173
 ```
 
-Other scripts:
+To build a static site you can host anywhere: `npm run build` (output in `dist/`).
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| <kbd>V</kbd> / <kbd>H</kbd> / <kbd>R</kbd> / <kbd>C</kbd> | Select / Pan / Rectangle / Connection tool |
+| <kbd>Space</kbd> + drag, middle-button drag | Pan |
+| Mouse wheel | Zoom |
+| <kbd>Alt</kbd> while dragging | No snapping |
+| <kbd>Shift</kbd> + click / drag on empty space | Add to the selection / box select |
+| Arrow keys (<kbd>Shift</kbd>: ×5) | Nudge the selection by one grid cell |
+| <kbd>Delete</kbd> / <kbd>Backspace</kbd> | Delete the selection |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select everything on the floor |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (<kbd>Ctrl</kbd>+<kbd>Y</kbd>) | Undo / redo |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save now |
+| <kbd>Esc</kbd> | Cancel the current drag / connection, clear the selection |
+
+## Files and export
+
+- **Project file (JSON)** — *Export → Project file*. Contains everything: floors (stable
+  `id`, display `name`, `level`), objects (center `x`/`y`, `width`, `height`, `rotation`
+  in degrees, `fill`, free-form `properties`) and connections (`kind`, `oneWay`, `stops`
+  referencing floors by id). Coordinates are abstract map units. Files carry a
+  `schemaVersion`; older files are migrated on import, invalid ones are rejected with a
+  reason. Import with *Open → Import JSON file*.
+- **SVG** — one file per floor, in map coordinates (an object at (3, 2) is at (3, 2) in the
+  SVG). Objects and connection markers carry `data-*` attributes (id, name, position,
+  size, rotation, kind), so engine-side scripts can read the plan.
+- **PNG** — the same picture as the SVG at 32 px per map unit × 1 / 2 / 4.
+
+All floors are exported with the same frame, so floor images overlay exactly.
+
+Browser storage is per browser and per site: export JSON to back up or move a project.
+
+## Development
 
 ```bash
 npm run typecheck   # TypeScript (strict)
@@ -28,6 +79,12 @@ npm run test:e2e    # end-to-end tests (Playwright); first run: npx playwright i
 npm run check       # typecheck + unit tests + build
 ```
 
+Stack: React, TypeScript, Vite, Tailwind CSS, react-konva, Zustand, Zod, Dexie, i18next,
+Vitest, Playwright.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) (rules for humans and AI
+agents) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing things.
+
 ## Roadmap
 
 | Phase | Scope | Status |
@@ -37,8 +94,13 @@ npm run check       # typecheck + unit tests + build
 | 2 | Multi-floor management (add / delete / duplicate) | Done |
 | 3 | Inter-floor connections | Done |
 | 4 | Select / move / rotate / resize / multi-select, undo/redo | Done |
-| 5 | Local save, JSON import/export, PNG/SVG export | Done (review pending) |
-| 6 | Test hardening, release preparation | Planned |
+| 5 | Local save, JSON import/export, PNG/SVG export | Done |
+| 6 | Test hardening, release preparation | Done (review pending) |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) for design
-rules and contribution guidelines.
+Ideas after 0.1.0: copy / paste, more object shapes, moving objects between floors,
+showing the floor below as a faint overlay, engine-specific exporters built on the JSON
+format.
+
+## License
+
+[MIT](LICENSE)

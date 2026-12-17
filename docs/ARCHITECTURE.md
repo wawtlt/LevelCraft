@@ -196,6 +196,8 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
 - Phase 5: autosave in the browser (several projects, open / delete), project name,
   JSON export / import with validation and migrations, PNG (1× / 2× / 4×) and SVG export of
   the current floor or all floors.
+- Phase 6: store-level unit tests (history, selection, connection tool), bundle
+  splitting, MIT license, CI workflow, changelog, contributing guide, README.
 - Not yet: copy / paste / duplicate of objects, editing several objects' properties at
   once, moving objects to another floor; syncing the same project open in two tabs (the
   last save wins).
@@ -207,10 +209,16 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
 - Default object and copied-floor names are generated in the current UI language
   ("Rectangle 1" / "矩形 1", "Lobby copy" / "Lobby のコピー") and stored as user data.
 
+## Release (Phase 6)
+
+- License: MIT. Version 0.1.0 (0.x: the file format may still change, always with a
+  migration). Changes are listed in `CHANGELOG.md`.
+- The production build splits libraries into `react`, `konva` and `vendor` chunks
+  (`vite.config.ts`), so app updates do not invalidate cached libraries and no chunk
+  exceeds 500 kB.
+- CI (`.github/workflows/ci.yml`): `npm run check` and the Playwright suite on Chromium for
+  pushes to main and for pull requests.
+
 ## Open questions
 
-- The production bundle is one ~500 kB+ chunk (Vite warns). Code splitting (e.g. loading
-  the export dialog lazily) is a Phase 6 candidate.
-
-- License for the open-source release (MIT / Apache-2.0 / ...).
 - Showing the floor below as a faint overlay ("onion skin") to help line floors up.
