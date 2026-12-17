@@ -5,6 +5,8 @@ import { floorsTopDown } from '@/core/model/floors';
 import { serializeProjectFile } from '@/core/model/serialization';
 import { blobDataUrls } from '@/features/assets/imageStore';
 import { downloadBlob, downloadText, svgToPng } from '@/lib/download';
+import { filterLayers, visibleLayerIds } from '@/core/model/layers';
+import { useLayerName } from '@/features/layers/LayersPanel';
 import { useProjectStore } from '@/stores/projectStore';
 import { useUiStore, VIEW_MODES, type ViewMode } from '@/stores/uiStore';
 import { exportFileName, exportPixelSize, floorImageBlobIds, projectExportBounds, renderFloorSvg } from './svg';
@@ -60,6 +62,21 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const withAnnotations = hasAnnotations && annotations;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Layers to include: the shown ones each time the dialog opens.
+  const layerName = useLayerName();
+  const [layerIds, setLayerIds] = useState<ReadonlySet<string>>(new Set());
+  const [perLayer, setPerLayer] = useState(false);
+  useEffect(() => {
+    if (open) setLayerIds(visibleLayerIds(useProjectStore.getState().project));
+  }, [open]);
+  const chosenLayers = project.layers.filter((l) => layerIds.has(l.id));
+  const toggleLayer = (id: string, on: boolean) =>
+    setLayerIds((ids) => {
+      const next = new Set(ids);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
   const bounds = useMemo(() => projectExportBounds(project, undefined, { notes: withAnnotations }), [project, withAnnotations]);
   const size = exportPixelSize(bounds);
@@ -75,11 +92,18 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         downloadText(serializeProjectFile(project, images), `${exportFileName(project.name, null, untitled)}.json`, 'application/json');
       } else {
         const floors = scope === 'all' ? floorsTopDown(project.floors) : project.floors.filter((f) => f.id === activeFloorId);
-        for (const [i, floor] of floors.entries()) {
+        // One picture per floor, or per floor and layer; every file shares the same frame.
+        const parts =
+          perLayer && project.layers.length > 1
+            ? floors.flatMap((floor) => [...chosenLayers].reverse().map((layer) => ({ floor, layers: [layer] })))
+            : floors.map((floor) => ({ floor, layers: chosenLayers }));
+        for (const [i, { floor, layers }] of parts.entries()) {
           if (i > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
-          const title = `${project.name || untitled} — ${floor.name}`;
-          const images = view === 'shapes' ? {} : await blobDataUrls(floorImageBlobIds(project, floor.id));
-          const svg = renderFloorSvg(project, {
+          const part = perLayer && project.layers.length > 1 ? `${floor.name} ${layerName(layers[0]!)}` : floor.name;
+          const title = `${project.name || untitled} — ${part}`;
+          const shown = filterLayers(project, new Set(layers.map((l) => l.id)));
+          const images = view === 'shapes' ? {} : await blobDataUrls(floorImageBlobIds(shown, floor.id));
+          const svg = renderFloorSvg(shown, {
             floorId: floor.id,
             bounds,
             grid,
@@ -89,7 +113,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             annotations: withAnnotations,
             linkTypeLabel: (link) => t(`linkTypes.${link.type}`),
           });
-          const base = exportFileName(project.name, floor.name, untitled);
+          const base = exportFileName(project.name, part, untitled);
           if (format === 'svg') downloadText(svg, `${base}.svg`, 'image/svg+xml');
           else downloadBlob(await svgToPng(svg, size.width, size.height, scale), `${base}.png`);
         }
@@ -112,7 +136,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       footer={
         <>
           <DialogButton onClick={onClose}>{t('common.cancel')}</DialogButton>
-          <DialogButton primary disabled={busy} onClick={() => void run()}>
+          <DialogButton primary disabled={busy || (format !== 'json' && chosenLayers.length === 0)} onClick={() => void run()}>
             {t('exportDialog.export')}
           </DialogButton>
         </>
@@ -142,6 +166,27 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               {t('exportDialog.allFloors', { n: project.floors.length })}
             </Choice>
           </Group>
+          {project.layers.length > 1 && (
+            <Group label={t('exportDialog.layers')}>
+              <div data-testid="export-layers" className="flex max-h-28 flex-col gap-1 overflow-auto">
+                {[...project.layers].reverse().map((layer) => (
+                  <label key={layer.id} className="flex items-center gap-2 text-xs text-fg">
+                    <input
+                      type="checkbox"
+                      checked={layerIds.has(layer.id)}
+                      onChange={(e) => toggleLayer(layer.id, e.target.checked)}
+                      className="accent-accent"
+                    />
+                    <span className="truncate">{layerName(layer)}</span>
+                  </label>
+                ))}
+              </div>
+              <label className="mt-1 flex items-center gap-2 text-xs text-fg">
+                <input type="checkbox" checked={perLayer} onChange={(e) => setPerLayer(e.target.checked)} className="accent-accent" />
+                {t('exportDialog.perLayer')}
+              </label>
+            </Group>
+          )}
           {project.assets.length > 0 && (
             <Group label={t('exportDialog.view')}>
               <div className="flex gap-3">

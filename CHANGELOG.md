@@ -7,6 +7,21 @@ format may still change; every change comes with an automatic migration.
 
 ## [Unreleased]
 
+### Layers, draw order and image library
+
+- Layers tab (left sidebar): add, rename, show / hide, lock, move up / down, duplicate
+  (with items on every floor) and delete layers. A layer is shared by all floors and holds
+  objects, notes and routes; hidden or locked layers cannot be selected or edited.
+- New items go on the active layer; drawing on a hidden or locked layer is refused with a
+  "Show and unlock" hint. Deleting a layer with items asks whether to move or delete them.
+- Layer picker in the properties for objects, notes and routes (also several at once).
+- Draw order: bring to front / forward, send backward / to back (buttons and
+  Ctrl+Shift+] / Ctrl+] / Ctrl+[ / Ctrl+Shift+[).
+- Export: choose the layers to include, optionally one file per layer (same frame).
+- Image library: categories, tags, favorites (listed first), search, category / favorites
+  filter, thumbnail view, and a check that refuses importing a picture that is already in
+  the library.
+
 ### Routes, measuring and symmetry
 
 - Route tool (W): draw player / enemy routes, patrol loops and racing lines point by point
@@ -71,6 +86,8 @@ format may still change; every change comes with an automatic migration.
 
 ### Files
 
+- Project file format version 6 (`layers`, `layerId` on objects / notes / routes, image
+  `category` / `tags` / `favorite` / `hash`). Older files are migrated automatically.
 - Project file format version 5 (`routes`, `units`, `symmetry`, `objectTypes[].blocksSight`).
   Older files are migrated automatically.
 - Project file format version 4 (`genres`, `modes`, `objectTypes`, `objects[].typeId`).

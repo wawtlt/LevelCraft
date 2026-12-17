@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { snapPoint } from '@/core/geometry/snap';
+import { layerView } from '@/core/model/layers';
 import {
   boundsFromPoints,
   resizeRect,
@@ -103,7 +104,8 @@ function isHitSelected(selection: ItemRefs, hit: Hit): boolean {
 function hitContext() {
   const { project, activeFloorId } = useProjectStore.getState();
   return {
-    project,
+    // Items on hidden or locked layers cannot be hit.
+    project: layerView(project, 'editable'),
     floorId: activeFloorId,
     viewport: useViewportStore.getState().viewport,
     selection: useSelectionStore.getState().selection,
@@ -319,6 +321,9 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
     if (gesture.current) return;
     const { activeTool: tool, spacePan: space } = useUiStore.getState();
     const screen = localPoint(e);
+
+    // New objects, notes and routes go on the active layer: not while it is hidden or locked.
+    if (e.button === 0 && !space && (tool === 'rect' || tool === 'note' || tool === 'route') && !useProjectStore.getState().canCreate()) return;
 
     if (e.button === 1 || (e.button === 0 && (tool === 'pan' || space))) {
       gesture.current = { type: 'pan', pointerId: e.pointerId, last: screen };
@@ -544,7 +549,7 @@ export function useCanvasInteraction(containerRef: RefObject<HTMLDivElement | nu
       } else {
         const { project, activeFloorId } = useProjectStore.getState();
         const annotations = useUiStore.getState().annotations !== 'hide';
-        const boxed = itemsInBounds(project, activeFloorId, boundsFromPoints(g.startWorld, world), annotations);
+        const boxed = itemsInBounds(layerView(project, 'editable'), activeFloorId, boundsFromPoints(g.startWorld, world), annotations);
         selectionStore.select(g.additive ? mergeItems(g.base, boxed) : boxed);
       }
     }

@@ -255,6 +255,7 @@ export function renderFloorSvg(project: Project, options: SvgExportOptions): str
     const attrs = [
       `data-id="${escapeXml(o.id)}"`,
       `data-name="${escapeXml(o.name)}"`,
+      ...(o.layerId ? [`data-layer-id="${escapeXml(o.layerId)}"`] : []),
       ...(type ? [`data-type-id="${escapeXml(type.id)}"`, `data-type="${escapeXml(type.name)}"`] : []),
       `data-x="${num(o.x)}"`,
       `data-y="${num(o.y)}"`,

@@ -30,6 +30,10 @@ const tree: PixelAsset = {
   width: 32,
   height: 16,
   pixelated: true,
+  category: '',
+  tags: [],
+  favorite: false,
+  hash: '',
 };
 
 function setup(): Project {
@@ -148,7 +152,7 @@ describe('migration v1 → v2', () => {
     if (result.ok) {
       expect(result.project.schemaVersion).toBe(SCHEMA_VERSION);
       expect(result.project.assets).toEqual([]);
-      expect(result.project.objects[0]).toEqual(v1.objects[0]);
+      expect(result.project.objects[0]).toEqual({ ...v1.objects[0], layerId: result.project.layers[0]!.id });
     }
   });
 

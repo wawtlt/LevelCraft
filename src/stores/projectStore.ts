@@ -71,6 +71,7 @@ import type {
   Connection,
   ConnectionStop,
   Floor,
+  Layer,
   Link,
   LinkType,
   FieldValue,
@@ -85,6 +86,20 @@ import type {
   Symmetry,
   Units,
 } from '@/core/model/schema';
+import {
+  addLayer,
+  createLayer,
+  duplicateLayer,
+  findLayer,
+  isEditable,
+  moveLayer,
+  removeLayer,
+  reorderObjects,
+  setItemsLayer,
+  updateLayer,
+  type LayerPatch,
+  type OrderMove,
+} from '@/core/model/layers';
 import { record, redo, undo, type History } from '@/features/history/history';
 
 interface ProjectState {
@@ -92,6 +107,8 @@ interface ProjectState {
   project: Project;
   /** Floor currently shown on the canvas (UI state, not saved, not part of history). */
   activeFloorId: string;
+  /** Layer that new objects, notes and routes go on (UI state, not saved). */
+  activeLayerId: string;
   /** Undo / redo stacks of whole-document snapshots. */
   past: readonly Project[];
   future: readonly Project[];
@@ -113,6 +130,17 @@ interface ProjectState {
   renameProject: (name: string) => void;
 
   setActiveFloor: (floorId: string) => void;
+  setActiveLayer: (layerId: string) => void;
+  /** Whether new items can be created now (the active layer is shown and unlocked). */
+  canCreate: () => boolean;
+  addLayer: (name: string) => Layer;
+  updateLayer: (layerId: string, patch: LayerPatch) => void;
+  moveLayer: (layerId: string, direction: 'up' | 'down') => void;
+  duplicateLayer: (layerId: string, name: string) => Layer;
+  /** Removes a layer; its items move to `moveTo` or are deleted (null). */
+  removeLayer: (layerId: string, moveTo: string | null) => void;
+  setItemsLayer: (items: ItemRefs, layerId: string) => void;
+  reorderObjects: (objectIds: readonly string[], move: OrderMove) => void;
   /** Adds a floor and makes it active. */
   addFloor: (position: FloorPosition) => Floor;
   /** Duplicates a floor (with its objects) and makes the copy active. */
@@ -149,7 +177,7 @@ interface ProjectState {
 
   addAsset: (asset: PixelAsset) => void;
   updateAsset: (assetId: string, patch: AssetPatch) => void;
-  replaceAssetImage: (assetId: string, image: Pick<PixelAsset, 'blobId' | 'mimeType' | 'width' | 'height'>) => void;
+  replaceAssetImage: (assetId: string, image: Pick<PixelAsset, 'blobId' | 'mimeType' | 'width' | 'height'> & { hash?: string }) => void;
   /** Removes an asset; objects that showed it keep everything but the picture. */
   removeAsset: (assetId: string) => void;
   /** Sets, patches or (null) removes an object's picture. */
@@ -180,12 +208,17 @@ interface ProjectState {
   mirrorCopy: (items: ItemRefs) => ItemRefs;
 }
 
-type DocumentState = Pick<ProjectState, 'project' | 'activeFloorId' | 'past' | 'future' | 'liveBase'>;
+type DocumentState = Pick<ProjectState, 'project' | 'activeFloorId' | 'activeLayerId' | 'past' | 'future' | 'liveBase'>;
 
-/** Fresh state for a document: ground floor active, empty history. */
+/** Fresh state for a document: ground floor and top layer active, empty history. */
 function documentState(project: Project): DocumentState {
   const ground = project.floors.find((f) => f.level === 0) ?? project.floors[0]!;
-  return { project, activeFloorId: ground.id, past: [], future: [], liveBase: null };
+  return { project, activeFloorId: ground.id, activeLayerId: project.layers.at(-1)!.id, past: [], future: [], liveBase: null };
+}
+
+/** Keeps the active layer valid after undo / redo or a removal. */
+function validLayer(project: Project, layerId: string): string {
+  return findLayer(project, layerId) ? layerId : project.layers.at(-1)!.id;
 }
 
 function initialState(): DocumentState {
@@ -217,8 +250,16 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     set((s) => {
       if (s.liveBase) return {};
       const h = move(historyOf(s));
-      return { project: h.present, past: h.past, future: h.future, activeFloorId: validFloor(h.present, s.activeFloorId) };
+      return {
+        project: h.present,
+        past: h.past,
+        future: h.future,
+        activeFloorId: validFloor(h.present, s.activeFloorId),
+        activeLayerId: validLayer(h.present, s.activeLayerId),
+      };
     });
+  /** New items go on the active layer. */
+  const onActiveLayer = <T extends object>(item: T): T & { layerId: string } => ({ ...item, layerId: validLayer(get().project, get().activeLayerId) });
 
   return {
     ...initialState(),
@@ -246,6 +287,37 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     setActiveFloor: (floorId) => {
       if (get().project.floors.some((f) => f.id === floorId)) set({ activeFloorId: floorId });
     },
+    setActiveLayer: (layerId) => {
+      if (findLayer(get().project, layerId)) set({ activeLayerId: layerId });
+    },
+    canCreate: () => isEditable(get().project, { layerId: validLayer(get().project, get().activeLayerId) }),
+    addLayer: (name) => {
+      const layer = createLayer(name);
+      commit(addLayer(get().project, layer, validLayer(get().project, get().activeLayerId)), { activeLayerId: layer.id });
+      return layer;
+    },
+    updateLayer: (layerId, patch) => commit(updateLayer(get().project, layerId, patch)),
+    moveLayer: (layerId, direction) => {
+      const next = moveLayer(get().project, layerId, direction);
+      if (next !== get().project) commit(next);
+    },
+    duplicateLayer: (layerId, name) => {
+      const result = duplicateLayer(get().project, layerId, name);
+      commit(result.project, { activeLayerId: result.layer.id });
+      return result.layer;
+    },
+    removeLayer: (layerId, moveTo) => {
+      const next = removeLayer(get().project, layerId, moveTo);
+      commit(next, { activeLayerId: validLayer(next, moveTo ?? get().activeLayerId) });
+    },
+    setItemsLayer: (items, layerId) => {
+      const next = setItemsLayer(get().project, items, layerId);
+      if (next !== get().project) commit(next);
+    },
+    reorderObjects: (objectIds, move) => {
+      const next = reorderObjects(get().project, objectIds, move);
+      if (next !== get().project) commit(next);
+    },
 
     addFloor: (position) => {
       const result = addFloor(get().project, position);
@@ -269,7 +341,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     renameFloor: (floorId, name) => commit(renameFloor(get().project, floorId, name)),
 
     addRect: (rect, name) => {
-      const object: MapObject = {
+      const object: MapObject = onActiveLayer({
         id: createId(),
         floorId: get().activeFloorId,
         kind: 'rect',
@@ -281,7 +353,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         rotation: 0,
         fill: DEFAULT_OBJECT_FILL,
         properties: {},
-      };
+      });
       commit(addObject(get().project, object));
       return object;
     },
@@ -296,7 +368,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         type = findObjectType(project, ref.typeId);
         if (!type) throw new Error(`Unknown object type "${ref.typeId}"`);
       }
-      const object: MapObject = {
+      const object: MapObject = onActiveLayer({
         id: createId(),
         floorId: get().activeFloorId,
         kind: 'rect',
@@ -309,7 +381,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         fill: type.color,
         typeId: type.id,
         properties: initialProperties(project, type),
-      };
+      });
       commit(addObject(project, object));
       return object;
     },
@@ -352,7 +424,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     assignImage: (objectIds, assetId) => {
       if (objectIds.length > 0) commit(assignImage(get().project, objectIds, assetId));
     },
-    addNote: (note) => commit(addNote(get().project, note)),
+    addNote: (note) => commit(addNote(get().project, note.layerId ? note : onActiveLayer(note))),
     updateNote: (noteId, patch) => commit(updateNote(get().project, noteId, patch)),
     duplicateNote: (noteId) => {
       const result = duplicateNote(get().project, noteId, { offset: get().project.grid.size });
@@ -364,13 +436,13 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     changeLinkType: (linkId, type) => commit(changeLinkType(get().project, linkId, type)),
     reverseLink: (linkId) => commit(reverseLink(get().project, linkId)),
 
-    addRoute: (route) => commit(addRoute(get().project, route)),
+    addRoute: (route) => commit(addRoute(get().project, route.layerId ? route : onActiveLayer(route))),
     updateRoute: (routeId, patch) => commit(updateRoute(get().project, routeId, patch)),
     changeRouteKind: (routeId, kind) => commit(changeRouteKind(get().project, routeId, kind)),
     removeRoutePoint: (routeId, index) => commit(removeRoutePoint(get().project, routeId, index)),
     reverseRoute: (routeId) => commit(reverseRoute(get().project, routeId)),
     addRouteThroughObjects: (objectIds, name) => {
-      const route = routeThroughObjects(get().project, objectIds, name);
+      const route = onActiveLayer(routeThroughObjects(get().project, objectIds, name));
       commit(addRoute(get().project, route));
       return route;
     },
@@ -391,7 +463,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     },
 
     addImageObject: (rect, asset) => {
-      const object: MapObject = {
+      const object: MapObject = onActiveLayer({
         id: createId(),
         floorId: get().activeFloorId,
         kind: 'rect',
@@ -404,7 +476,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         fill: DEFAULT_OBJECT_FILL,
         image: defaultObjectImage(asset.id),
         properties: {},
-      };
+      });
       commit(addObject(get().project, object));
       return object;
     },

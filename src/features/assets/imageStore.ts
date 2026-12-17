@@ -19,13 +19,27 @@ export const MAX_IMAGE_SIDE = 4096;
 /** Fallback size for SVG files without an intrinsic size. */
 const DEFAULT_SVG_SIDE = 256;
 
-export type ImageImportError = 'type' | 'tooLarge' | 'dimensions' | 'decode';
+export type ImageImportError = 'type' | 'tooLarge' | 'dimensions' | 'decode' | 'duplicate';
 
 export class ImageImportFailure extends Error {
-  constructor(readonly reason: ImageImportError) {
+  constructor(
+    readonly reason: ImageImportError,
+    /** For 'duplicate': name of the library image with the same bytes. */
+    readonly existing = '',
+  ) {
     super(`Image import failed: ${reason}`);
     this.name = 'ImageImportFailure';
   }
+}
+
+/**
+ * SHA-256 of the bytes as hex, for duplicate detection. "" where the browser offers no
+ * Web Crypto (pages served over plain http from another machine).
+ */
+export async function hashBlob(blob: Blob): Promise<string> {
+  if (!globalThis.crypto?.subtle) return '';
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function isSupportedImageType(type: string): type is ImageMimeType {
@@ -48,6 +62,8 @@ function decode(url: string): Promise<HTMLImageElement> {
 
 export interface ImportedImage {
   blobId: string;
+  /** SHA-256 of the file ("" when unavailable). */
+  hash: string;
   mimeType: ImageMimeType;
   width: number;
   height: number;
@@ -59,10 +75,18 @@ export interface ImportedImage {
  * Checks, measures and stores an image file for `projectId`. SVG files are only ever shown
  * through <img> / canvas (never inlined into the page), so scripts in them do not run.
  */
-export async function importImageFile(file: File, projectId: string): Promise<ImportedImage> {
+export async function importImageFile(
+  file: File,
+  projectId: string,
+  /** Returns the name of a library image with these bytes, to refuse a duplicate. */
+  duplicateOf?: (hash: string) => string | undefined,
+): Promise<ImportedImage> {
   const mimeType = imageType(file);
   if (!isSupportedImageType(mimeType)) throw new ImageImportFailure('type');
   if (file.size > MAX_IMAGE_BYTES) throw new ImageImportFailure('tooLarge');
+  const hash = await hashBlob(file);
+  const existing = hash ? duplicateOf?.(hash) : undefined;
+  if (existing !== undefined) throw new ImageImportFailure('duplicate', existing);
   const blob = file.type === mimeType ? file : new Blob([file], { type: mimeType });
   const url = URL.createObjectURL(blob);
   let image: HTMLImageElement;
@@ -83,7 +107,7 @@ export async function importImageFile(file: File, projectId: string): Promise<Im
   await db.blobs.put({ id: blobId, projectId, mimeType, size: blob.size, data: blob });
   cache.set(blobId, { status: 'ready', image, url });
   notify();
-  return { blobId, mimeType, width, height, name: file.name.replace(/\.[^.]+$/, '') || file.name };
+  return { blobId, hash, mimeType, width, height, name: file.name.replace(/\.[^.]+$/, '') || file.name };
 }
 
 /** Stores images embedded in an imported project file under fresh blob ids. */

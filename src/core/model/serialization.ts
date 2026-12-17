@@ -49,6 +49,28 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
         )
       : [],
   }),
+  /**
+   * v5 → v6: one unnamed layer holding everything; image library entries get no category,
+   * tags or favorite mark and an unknown hash.
+   */
+  5: (doc) => {
+    const layers = Array.isArray(doc.layers) && doc.layers.length > 0 ? doc.layers : [{ id: 'layer-1', name: '', visible: true, locked: false }];
+    const first = isRecord(layers[0]) && typeof layers[0].id === 'string' ? layers[0].id : 'layer-1';
+    const onLayer = (items: unknown) =>
+      Array.isArray(items) ? items.map((item: unknown) => (isRecord(item) && item.layerId === undefined ? { ...item, layerId: first } : item)) : items;
+    return {
+      ...doc,
+      layers,
+      objects: onLayer(doc.objects),
+      notes: onLayer(doc.notes),
+      routes: onLayer(doc.routes),
+      assets: Array.isArray(doc.assets)
+        ? doc.assets.map((asset: unknown) =>
+            isRecord(asset) ? { category: '', tags: [], favorite: false, hash: '', ...asset } : asset,
+          )
+        : doc.assets,
+    };
+  },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

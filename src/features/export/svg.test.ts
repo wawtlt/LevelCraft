@@ -133,6 +133,10 @@ describe('pictures in SVG export', () => {
       width: 16,
       height: 16,
       pixelated: true,
+      category: '',
+      tags: [],
+      favorite: false,
+      hash: '',
     });
     const [first, second] = project.objects.filter((o) => o.floorId === project.objects[0]!.floorId);
     project = setObjectImage(project, first!.id, { assetId: 'tree', rotation: 90, opacity: 0.5 });

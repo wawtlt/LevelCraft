@@ -10,7 +10,7 @@ import type { MeasureResult } from './measureResult';
 import { formatLength, formatTravel } from './units';
 
 /** Floating bar over the canvas; pointer events stop here so clicks never reach the map. */
-function FloatingBar({ testId, children }: { testId: string; children: ReactNode }) {
+export function FloatingBar({ testId, children }: { testId: string; children: ReactNode }) {
   return (
     <div
       data-testid={testId}

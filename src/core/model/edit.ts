@@ -156,15 +156,19 @@ function endFloor(project: Project, kind: 'object' | 'note', id: string): string
 }
 
 /**
- * Drops references to items that no longer exist or are not on the floor (e.g. after undo).
- * A link stays selectable while at least one of its ends is on the floor.
+ * Drops references to items that no longer exist, are not on the floor (e.g. after undo) or
+ * are on a hidden or locked layer. A link stays selectable while at least one of its ends is
+ * on the floor.
  */
 export function pruneItems(project: Project, items: ItemRefs, floorId: string): ItemRefs {
-  const objectIds = items.objectIds.filter((id) => project.objects.some((o) => o.id === id && o.floorId === floorId));
+  const editable = new Set(project.layers.filter((l) => l.visible && !l.locked).map((l) => l.id));
+  const bottom = project.layers[0]!.id;
+  const usable = (item: { floorId: string; layerId?: string | undefined }) => item.floorId === floorId && editable.has(item.layerId ?? bottom);
+  const objectIds = items.objectIds.filter((id) => project.objects.some((o) => o.id === id && usable(o)));
   const stops = items.stops.filter(
     (ref) => project.connections.find((c) => c.id === ref.connectionId)?.stops[ref.index]?.floorId === floorId,
   );
-  const noteIds = noteIdsOf(items).filter((id) => project.notes.some((n) => n.id === id && n.floorId === floorId));
+  const noteIds = noteIdsOf(items).filter((id) => project.notes.some((n) => n.id === id && usable(n)));
   const linkIds = linkIdsOf(items).filter((id) => {
     const link = project.links.find((l) => l.id === id);
     return (
@@ -172,7 +176,7 @@ export function pruneItems(project: Project, items: ItemRefs, floorId: string): 
       (endFloor(project, link.from.kind, link.from.id) === floorId || endFloor(project, link.to.kind, link.to.id) === floorId)
     );
   });
-  const routeIds = routeIdsOf(items).filter((id) => project.routes.some((r) => r.id === id && r.floorId === floorId));
+  const routeIds = routeIdsOf(items).filter((id) => project.routes.some((r) => r.id === id && usable(r)));
   const unchanged =
     objectIds.length === items.objectIds.length &&
     stops.length === items.stops.length &&

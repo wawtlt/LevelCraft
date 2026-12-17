@@ -170,7 +170,7 @@ test('a racing line through checkpoints, kept in files and after a reload', asyn
     units: unknown;
     symmetry: unknown;
   };
-  expect(data.schemaVersion).toBe(5);
+  expect(data.schemaVersion).toBe(6);
   expect(data.routes).toMatchObject([{ kind: 'racingLine', closed: true, points: [{ x: 6, y: 2.2 }, { x: 6, y: 12.2 }, { x: 18, y: 12.2 }] }]);
   expect(data.units).toEqual({ name: '', scale: 1, speed: 0 });
   expect(data.symmetry).toEqual({ mode: 'none', x: 0, y: 0 });

@@ -34,6 +34,9 @@ your projects stay in your own browser.
   lap and travel time; a measure tool with a simple top-down line-of-sight check; your own
   units (e.g. 1 map unit = 2 m); a symmetry axis with mirrored copies and a check for
   objects without a counterpart.
+- **Layers and image library**: project layers (shown / hidden, locked, ordered,
+  duplicated) shared by all floors, draw order (bring to front / send to back), per-layer
+  export; image categories, tags, favorites, search, thumbnails and a duplicate check.
 - **Files**: JSON project files (validated, versioned, images embedded) and PNG / SVG
   images per floor.
 - **Languages**: English and Japanese.
@@ -60,6 +63,7 @@ GitHub Pages (`.github/workflows/pages.yml`).
 | <kbd>V</kbd> / <kbd>H</kbd> / <kbd>R</kbd> / <kbd>C</kbd> | Select / Pan / Rectangle / Connection tool |
 | <kbd>N</kbd> / <kbd>L</kbd> / <kbd>W</kbd> / <kbd>M</kbd> | Note / Link line / Route / Measure tool |
 | Route tool: double-click or <kbd>Enter</kbd> | Finish the route (<kbd>Backspace</kbd>: remove the last point) |
+| <kbd>Ctrl</kbd>+<kbd>]</kbd> / <kbd>Ctrl</kbd>+<kbd>[</kbd> (<kbd>Shift</kbd>: to the front / back) | Bring forward / send backward |
 | <kbd>Space</kbd> + drag, middle-button drag | Pan |
 | Mouse wheel | Zoom |
 | <kbd>Alt</kbd> while dragging | No snapping |
@@ -122,7 +126,7 @@ agents) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing things.
 | 8 | Notes, link lines and gimmick design | Done (unreleased) |
 | 9 | Genres, object library (FPS / TPS, racing, horror, RPG kits), custom object types | Done (unreleased) |
 | 10 | Routes and measurement: paths, racing line, distances, units, sight lines, symmetry | Done (unreleased) |
-| 11 | Layers, draw order, image library tags / search | Planned |
+| 11 | Layers, draw order, image library tags / search | Done (unreleased) |
 | 12 | Phone and tablet layouts, touch gestures | Planned |
 | 13 | Map templates (built-in and your own) | Planned |
 | 14 | Backups, restore, map comparison | Planned |

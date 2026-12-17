@@ -8,6 +8,7 @@ import { createRoute, ROUTE_KIND_DEFAULTS, routesOnFloor } from '@/core/model/ro
 import { unmatchedObjects } from '@/core/model/symmetry';
 import { createLink, createNote, DEFAULT_NOTE_SIZE } from '@/core/model/notes';
 import { findKitType } from '@/core/kits/kits';
+import { layerView } from '@/core/model/layers';
 import { objectsOnFloor } from '@/core/model/project';
 import type { Link, LinkEnd, MapObject } from '@/core/model/schema';
 import { layoutLinks, linkTouches } from '@/features/links/linkLayout';
@@ -25,6 +26,7 @@ import { nextObjectName } from '@/features/objects/naming';
 import { measure } from '@/features/routes/measureResult';
 import { MeasureLine, RouteDraftLine, RouteLines, SymmetryAxis } from '@/features/routes/RouteLines';
 import { MeasureToolBar, RouteToolBar } from '@/features/routes/RouteToolBar';
+import { LayerBlockedBar, useActiveLayer } from '@/features/layers/LayerBlockedBar';
 import { formatLength } from '@/features/routes/units';
 import {
   HANDLE_SIZE,
@@ -77,7 +79,10 @@ export function MapCanvas() {
   const routeKind = useUiStore((s) => s.routeKind);
   // Re-render when a picture finished loading.
   useImageCacheVersion();
-  const project = useProjectStore((s) => s.project);
+  // Only items on shown layers are drawn; objects come in drawing order.
+  const fullProject = useProjectStore((s) => s.project);
+  const project = useMemo(() => layerView(fullProject, 'visible'), [fullProject]);
+  const activeLayerBlocked = useActiveLayer().blocked;
   const activeFloorId = useProjectStore((s) => s.activeFloorId);
   const addRect = useProjectStore((s) => s.addRect);
 
@@ -155,6 +160,8 @@ export function MapCanvas() {
     actions,
   );
   const routes = useMemo(() => routesOnFloor(project, activeFloorId), [project, activeFloorId]);
+  // Drawing tools need a shown, unlocked active layer (new items go there).
+  const creationBlocked = (activeTool === 'rect' || activeTool === 'note' || activeTool === 'route') && activeLayerBlocked;
   const selectedRouteIds = new Set(routeIdsOf(selection));
   const editingRoute = activeTool === 'select' ? singleSelectedRoute(project, selection) : null;
   const measured = useMemo(() => (measurement ? measure(project, activeFloorId, measurement) : null), [project, activeFloorId, measurement]);
@@ -411,7 +418,11 @@ export function MapCanvas() {
         </Stage>
       )}
       <ConnectionToolBar />
-      {activeTool === 'route' && <RouteToolBar draft={routeDraft} onFinish={() => finishRoute(false)} onCancel={cancelRoute} />}
+      {creationBlocked ? (
+        <LayerBlockedBar />
+      ) : (
+        activeTool === 'route' && <RouteToolBar draft={routeDraft} onFinish={() => finishRoute(false)} onCancel={cancelRoute} />
+      )}
       {activeTool === 'measure' && <MeasureToolBar measurement={measurement} result={measured} />}
       <CanvasStatusBar />
     </div>

@@ -10,8 +10,9 @@ import { CONNECTION_KINDS, validateConnection } from './connectionRules';
  *   3: notes and link lines (`notes`, `links`)
  *   4: genres / game modes, object types (`genres`, `modes`, `objectTypes`, `objects[].typeId`)
  *   5: routes, units, symmetry axis, `objectTypes[].blocksSight`
+ *   6: layers (`layers`, `layerId` on objects / notes / routes), image library tags
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** How an object of a type is drawn: solid box, dashed area, or round point marker. */
 export const OBJECT_SHAPES = ['box', 'zone', 'marker'] as const;
@@ -64,6 +65,25 @@ export const PixelAssetSchema = z.object({
   height: Positive,
   /** Nearest-neighbour scaling: crisp pixel art instead of smoothed edges. */
   pixelated: z.boolean(),
+  /** Free grouping label ("Floors", "Props"...), "" = none. */
+  category: z.string(),
+  tags: z.array(z.string()),
+  favorite: z.boolean(),
+  /** SHA-256 of the image bytes (hex) for duplicate detection; "" = unknown (older files). */
+  hash: z.string(),
+});
+
+/**
+ * A layer: a project-wide group of objects, notes and routes (on every floor) that can be
+ * hidden or locked together. Array order is drawing order, bottom first.
+ */
+export const LayerSchema = z.object({
+  id: Id,
+  /** "" = the unnamed default layer (the UI shows a localized name). */
+  name: z.string(),
+  visible: z.boolean(),
+  /** Locked layers are drawn but cannot be selected or edited on the canvas. */
+  locked: z.boolean(),
 });
 
 /**
@@ -150,6 +170,8 @@ export const MapObjectSchema = z.object({
   image: ObjectImageSchema.optional(),
   /** Object type (→ objectTypes[].id); none = plain shape. */
   typeId: Id.optional(),
+  /** Layer (→ layers[].id); none = the bottom layer. */
+  layerId: Id.optional(),
   /** Free-form, engine-specific data. LevelCraft never interprets it. */
   properties: z.record(z.string(), z.unknown()),
 });
@@ -193,6 +215,8 @@ export const NoteSchema = z.object({
   /** Free label for grouping and filtering ("" = none). */
   category: z.string(),
   collapsed: z.boolean(),
+  /** Layer (→ layers[].id); none = the bottom layer. */
+  layerId: Id.optional(),
 });
 
 /** One end of a link line: an object or a note, by id (any floor). */
@@ -237,6 +261,8 @@ export const RouteSchema = z.object({
   /** Direction arrows along the route. */
   arrow: z.boolean(),
   description: z.string(),
+  /** Layer (→ layers[].id); none = the bottom layer. */
+  layerId: Id.optional(),
 });
 
 /**
@@ -282,6 +308,7 @@ export const ProjectSchema = z
     routes: z.array(RouteSchema),
     units: UnitsSchema,
     symmetry: SymmetrySchema,
+    layers: z.array(LayerSchema).min(1),
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
@@ -396,6 +423,21 @@ export const ProjectSchema = z
       }
     });
 
+    const layerIds = new Set<string>();
+    project.layers.forEach((layer, index) => {
+      if (layerIds.has(layer.id)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate layer id "${layer.id}"`, path: ['layers', index, 'id'] });
+      }
+      layerIds.add(layer.id);
+    });
+    for (const key of ['objects', 'notes', 'routes'] as const) {
+      project[key].forEach((item, index) => {
+        if (item.layerId !== undefined && !layerIds.has(item.layerId)) {
+          ctx.addIssue({ code: 'custom', message: `Refers to unknown layer "${item.layerId}"`, path: [key, index, 'layerId'] });
+        }
+      });
+    }
+
     const routeIds = new Set<string>();
     project.routes.forEach((route, index) => {
       if (routeIds.has(route.id)) {
@@ -445,6 +487,7 @@ export type FieldKind = ObjectTypeField['kind'];
 export type FieldValue = ObjectTypeField['default'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;
 export type Route = z.infer<typeof RouteSchema>;
+export type Layer = z.infer<typeof LayerSchema>;
 export type RouteKind = Route['kind'];
 export type Units = z.infer<typeof UnitsSchema>;
 export type Symmetry = z.infer<typeof SymmetrySchema>;

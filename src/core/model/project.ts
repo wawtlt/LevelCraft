@@ -29,6 +29,7 @@ export function createProject(options: { name: string; newId?: IdGenerator }): P
     routes: [],
     units: { ...DEFAULT_UNITS },
     symmetry: { mode: 'none', x: 0, y: 0 },
+    layers: [{ id: newId(), name: '', visible: true, locked: false }],
   };
 }
 

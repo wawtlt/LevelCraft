@@ -201,7 +201,7 @@ describe('migration v4 → v5', () => {
     expect(migrated).toMatchObject({
       ok: true,
       from: 4,
-      doc: { schemaVersion: 5, routes: [], units: { name: '', scale: 1, speed: 0 }, symmetry: { mode: 'none' } },
+      doc: { schemaVersion: 6, routes: [], units: { name: '', scale: 1, speed: 0 }, symmetry: { mode: 'none' } },
     });
     const loaded = deserializeProject(JSON.stringify(v4));
     expect(loaded.ok && loaded.project.objectTypes.map((t) => t.blocksSight)).toEqual([true, false]);

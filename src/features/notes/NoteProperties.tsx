@@ -13,10 +13,13 @@ export function NoteProperties({
   note,
   section,
   danger,
+  extra,
 }: {
   note: Note;
   section: (title: string, children: ReactNode) => ReactNode;
   danger: (label: string, onClick: () => void) => ReactNode;
+  /** Extra rows above the buttons (e.g. the layer picker). */
+  extra?: ReactNode;
 }) {
   const { t } = useTranslation();
   const project = useProjectStore((s) => s.project);
@@ -79,6 +82,7 @@ export function NoteProperties({
       )}
       {section(t('properties.links'), <ItemLinks end={{ kind: 'note', id: note.id }} floorId={note.floorId} />)}
       <div className="flex flex-col gap-2 px-3 py-3">
+        {extra}
         <button
           type="button"
           onClick={() => {

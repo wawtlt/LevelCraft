@@ -10,13 +10,29 @@ import { formatArea, formatLength, formatTravel } from './units';
 /** Route colors: the kind defaults first, then a few more. */
 const ROUTE_COLORS = [...ROUTE_KINDS.map((k) => ROUTE_KIND_DEFAULTS[k].color), '#4c8dff', '#38bdf8', '#f97316', '#e4e7ec'];
 
-export function SmallButton({ icon, label, onClick, testId }: { icon: 'swap' | 'route' | 'mirror'; label: string; onClick: () => void; testId?: string }) {
+export function SmallButton({
+  icon,
+  label,
+  onClick,
+  testId,
+  disabled,
+  title,
+}: {
+  icon: 'swap' | 'route' | 'mirror';
+  label: string;
+  onClick: () => void;
+  testId?: string;
+  disabled?: boolean;
+  title?: string;
+}) {
   return (
     <button
       type="button"
       data-testid={testId}
       onClick={onClick}
-      className="flex h-7 items-center justify-center gap-1.5 rounded-md border border-line px-2 text-xs text-fg-muted hover:border-line-strong hover:text-fg"
+      disabled={disabled}
+      title={title}
+      className="flex h-7 items-center justify-center gap-1.5 rounded-md border border-line px-2 text-xs text-fg-muted enabled:hover:border-line-strong enabled:hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
     >
       <Icon name={icon} size={13} />
       {label}

@@ -14,6 +14,8 @@ import { ObjectPictureFields } from '@/features/assets/ObjectPictureFields';
 import { hasTypeFields, ObjectsTypePicker, ObjectTypeFieldValues, ObjectTypePicker } from '@/features/objectTypes/ObjectTypeFields';
 import { ItemLinks, LinkProperties } from '@/features/links/LinkFields';
 import { NoteProperties } from '@/features/notes/NoteProperties';
+import { DrawOrderButtons, ItemsLayerPicker } from '@/features/layers/LayerFields';
+import { useCreateBlockedReason } from '@/features/layers/LayerBlockedBar';
 import { CONNECTION_STYLE } from '@/features/connections/connectionStyle';
 import { routeSummary } from '@/features/connections/labels';
 import { useProjectStore } from '@/stores/projectStore';
@@ -85,6 +87,8 @@ function ObjectProperties({ object, floorName }: { object: MapObject; floorName:
         <FieldRow label={t('properties.floor')}>
           <span className="text-xs text-fg">{floorName}</span>
         </FieldRow>
+        <ItemsLayerPicker items={{ objectIds: [object.id], stops: [] }} />
+        <DrawOrderButtons objectIds={[object.id]} />
       </Section>
       {hasTypeFields(object) && (
         <Section title={t('properties.typeFields')}>
@@ -198,6 +202,7 @@ function StopProperties({ connection, stopRef, floorNames }: { connection: Conne
 export function PropertiesPanel() {
   const { t } = useTranslation();
   const project = useProjectStore((s) => s.project);
+  const createBlocked = useCreateBlockedReason();
   const selection = useSelectionStore((s) => s.selection);
   const floorNames = useMemo(() => new Map(project.floors.map((f) => [f.id, f.name])), [project.floors]);
 
@@ -225,7 +230,17 @@ export function PropertiesPanel() {
 
   if (count === 1 && noteIds.length === 1) {
     const note = project.notes.find((n) => n.id === noteIds[0]);
-    if (note) return <NoteProperties key={note.id} note={note} section={section} danger={danger} />;
+    if (note) {
+      return (
+        <NoteProperties
+          key={note.id}
+          note={note}
+          section={section}
+          danger={danger}
+          extra={<ItemsLayerPicker items={{ objectIds: [], stops: [], noteIds: [note.id] }} />}
+        />
+      );
+    }
   }
 
   if (count === 1 && routeIds.length === 1) {
@@ -237,7 +252,12 @@ export function PropertiesPanel() {
           route={route}
           section={section}
           danger={danger}
-          extra={<MirrorButton items={{ objectIds: [], stops: [], routeIds: [route.id] }} />}
+          extra={
+            <>
+              <ItemsLayerPicker items={{ objectIds: [], stops: [], routeIds: [route.id] }} />
+              <MirrorButton items={{ objectIds: [], stops: [], routeIds: [route.id] }} />
+            </>
+          }
         />
       );
     }
@@ -282,6 +302,8 @@ export function PropertiesPanel() {
         </p>
         <p className="text-[11px] leading-relaxed text-fg-subtle">{t('properties.shortcuts')}</p>
         {selection.objectIds.length > 1 && <ObjectsTypePicker objectIds={selection.objectIds} />}
+        <ItemsLayerPicker items={selection} />
+        {selection.objectIds.length > 0 && <DrawOrderButtons objectIds={selection.objectIds} />}
       </Section>
       <div className="flex flex-col gap-2 px-3 py-3">
         {selection.objectIds.length > 1 && (
@@ -289,6 +311,8 @@ export function PropertiesPanel() {
             icon="route"
             testId="route-through"
             label={t('properties.routeThrough')}
+            disabled={createBlocked !== ''}
+            title={createBlocked || undefined}
             onClick={() => {
               const store = useProjectStore.getState();
               const name = nextObjectName(t('properties.routeThroughName'), store.project.routes.map((r) => r.name));

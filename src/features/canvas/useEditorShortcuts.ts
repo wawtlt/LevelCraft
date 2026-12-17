@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { isEmptyItems } from '@/core/model/edit';
+import { layerView } from '@/core/model/layers';
 import { useConnectionToolStore } from '@/features/connections/connectionToolStore';
 import { saveNow } from '@/features/persistence/persistenceStore';
 import { allItemsOnFloor } from '@/features/selection/hitTest';
@@ -46,9 +47,15 @@ function handleCommandKey(e: KeyboardEvent): boolean {
     projectStore.undo();
   } else if ((key === 'z' && e.shiftKey) || key === 'y') {
     projectStore.redo();
+  } else if (key === '[' || key === ']' || key === '{' || key === '}') {
+    // Draw order: Ctrl+] forward, Ctrl+[ backward, with Shift to the front / back.
+    const objectIds = useSelectionStore.getState().selection.objectIds;
+    if (objectIds.length === 0) return false;
+    const up = key === ']' || key === '}';
+    projectStore.reorderObjects(objectIds, e.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward');
   } else if (key === 'a' && !e.shiftKey) {
     const annotations = useUiStore.getState().annotations !== 'hide';
-    useSelectionStore.getState().select(allItemsOnFloor(projectStore.project, projectStore.activeFloorId, annotations));
+    useSelectionStore.getState().select(allItemsOnFloor(layerView(projectStore.project, 'editable'), projectStore.activeFloorId, annotations));
   } else {
     return false;
   }

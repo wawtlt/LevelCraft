@@ -9,6 +9,9 @@ interface ConfirmDialogProps {
   danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Optional second, non-destructive choice shown between cancel and confirm. */
+  secondaryLabel?: string;
+  onSecondary?: () => void;
 }
 
 /** Modal confirmation built on the native <dialog> (focus trap + Esc handled by the browser). */
@@ -21,6 +24,8 @@ export function ConfirmDialog({
   danger,
   onConfirm,
   onCancel,
+  secondaryLabel,
+  onSecondary,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -57,6 +62,15 @@ export function ConfirmDialog({
             >
               {cancelLabel}
             </button>
+            {secondaryLabel && onSecondary && (
+              <button
+                type="button"
+                onClick={onSecondary}
+                className="h-7 max-w-48 truncate rounded-md bg-accent px-3 text-xs font-medium text-white hover:brightness-110"
+              >
+                {secondaryLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={onConfirm}

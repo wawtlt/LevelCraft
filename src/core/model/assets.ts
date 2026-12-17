@@ -29,7 +29,29 @@ export function addAsset(project: Project, asset: PixelAsset): Project {
   return { ...project, assets: [...project.assets, validAsset(asset)] };
 }
 
-export type AssetPatch = Partial<Pick<PixelAsset, 'name' | 'pixelated'>>;
+export type AssetPatch = Partial<Pick<PixelAsset, 'name' | 'pixelated' | 'category' | 'tags' | 'favorite'>>;
+
+/** Tags from free text ("tree, forest  ,tree") → trimmed, without empties and duplicates. */
+export function parseTags(text: string): string[] {
+  return [...new Set(text.split(/[,、，]/).map((t) => t.trim()).filter(Boolean))];
+}
+
+/** The library entry with the same image bytes, if any (entries with an unknown hash never match). */
+export function findDuplicateAsset(project: Project, hash: string): PixelAsset | undefined {
+  return hash === '' ? undefined : project.assets.find((a) => a.hash === hash);
+}
+
+/** Search in name, category and tags (case-insensitive; every word must match). */
+export function assetMatches(asset: PixelAsset, query: string): boolean {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const text = [asset.name, asset.category, ...asset.tags].join('\n').toLocaleLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+/** Categories used in the library, sorted. */
+export function assetCategories(project: Project): string[] {
+  return [...new Set(project.assets.map((a) => a.category.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
 
 export function updateAsset(project: Project, assetId: string, patch: AssetPatch): Project {
   const updated = validAsset({ ...findAsset(project, assetId), ...patch });
@@ -40,9 +62,9 @@ export function updateAsset(project: Project, assetId: string, patch: AssetPatch
 export function replaceAssetImage(
   project: Project,
   assetId: string,
-  image: Pick<PixelAsset, 'blobId' | 'mimeType' | 'width' | 'height'>,
+  image: Pick<PixelAsset, 'blobId' | 'mimeType' | 'width' | 'height'> & { hash?: string },
 ): Project {
-  const updated = validAsset({ ...findAsset(project, assetId), ...image });
+  const updated = validAsset({ ...findAsset(project, assetId), hash: '', ...image });
   return { ...project, assets: project.assets.map((a) => (a.id === assetId ? updated : a)) };
 }
 

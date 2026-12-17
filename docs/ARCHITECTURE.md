@@ -40,11 +40,14 @@ lines (`notes`, `links`; older files get empty lists); 4 = genres, game modes an
 types (`genres`, `modes`, `objectTypes`, optional `objects[].typeId`; older files get empty
 lists and untyped objects); 5 = routes, units, symmetry axis and `objectTypes[].blocksSight`
 (older files get no routes, unnamed units at scale 1, no symmetry; types copied from the
-built-in wall / cover / locked door block sight, every other type does not).
+built-in wall / cover / locked door block sight, every other type does not); 6 = layers
+and image library fields (`layers`, optional `layerId` on objects / notes / routes,
+`assets[].category / tags / favorite / hash`; older files get one unnamed layer holding
+everything and library entries with no category, tags or favorite and an unknown hash).
 
 ```ts
 {
-  schemaVersion: 5,
+  schemaVersion: 6,
   id: string,
   name: string,                       // "" = untitled (UI shows a localized label)
   grid: { size: number },             // map units per cell
@@ -61,6 +64,7 @@ built-in wall / cover / locked door block sight, every other type does not).
     rotation;                         // degrees, clockwise
     fill;                             // #RRGGBB[AA]
     typeId?;                          // → objectTypes[].id (Phase 9); none = plain shape
+    layerId?;                         // → layers[].id (Phase 11); none = bottom layer
     image?: {                         // picture for pixel / combined view (Phase 7)
       assetId;                        // → assets[].id
       fit: 'stretch' | 'contain' | 'cover';
@@ -78,6 +82,9 @@ built-in wall / cover / locked door block sight, every other type does not).
     mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml';
     width; height;                    // natural size in px
     pixelated: boolean;               // nearest-neighbour scaling (pixel art)
+    category; tags: string[];         // free text, "" / [] = none (Phase 11)
+    favorite: boolean;
+    hash;                             // SHA-256 of the bytes, "" = unknown (duplicate check)
   }>,
   connections: Array<{
     id; name;
@@ -91,6 +98,7 @@ built-in wall / cover / locked door block sight, every other type does not).
     x; y; width; height;              // CENTER + size, map units (like objects, no rotation)
     title; body; color; category;     // category "" = none
     collapsed: boolean;               // folded: only the title bar is drawn / hit
+    layerId?;                         // → layers[].id (Phase 11)
   }>,
   links: Array<{                      // link lines between items (Phase 8)
     id;
@@ -122,12 +130,17 @@ built-in wall / cover / locked door block sight, every other type does not).
     points: Array<{ x; y }>;          // 2+, in drawing order, map units
     closed: boolean;                  // last point joins the first (laps, patrol loops)
     color; style: 'solid' | 'dashed' | 'dotted'; arrow: boolean;
+    layerId?;                         // → layers[].id (Phase 11)
   }>,
   units: { name; scale; speed };      // 1 map unit = `scale` `name`s; speed per second (0 = off)
   symmetry: {                         // map symmetry axis (Phase 10)
     mode: 'none' | 'vertical' | 'horizontal' | 'point';
     x; y;                             // the vertical / horizontal line, or the point
   },
+  layers: Array<{                     // 1+, drawing order bottom first (Phase 11)
+    id; name;                         // "" = the unnamed default layer
+    visible: boolean; locked: boolean;
+  }>,
 }
 ```
 
@@ -137,7 +150,8 @@ connection ids, every connection satisfies its kind's rules (below), unique asse
 every object picture refers to an existing asset, unique note ids (also against object
 ids), every note's floor exists, unique link ids, both ends of every link exist and differ,
 unique object type ids, unique field keys per type, every `typeId` refers to a type,
-unique route ids and every route's floor exists.
+unique route ids and every route's floor exists, at least one layer, unique layer ids and
+every `layerId` refers to a layer.
 
 ## Floors (Phase 2, `core/model/floors.ts`)
 
@@ -323,6 +337,33 @@ unique route ids and every route's floor exists.
   counterpart when an object of the same type and size (or swapped size) sits at the
   mirrored center within 0.05 units; objects on the axis can match themselves.
 
+## Layers, draw order and the image library (Phase 11)
+
+- **Layers** (`core/model/layers.ts`) are project-wide, like the coordinate system: a layer
+  holds objects, notes and routes on every floor. Connections (stairs, elevators…) and
+  link lines are not on layers; a link line is hidden while either end is. Order in
+  `layers` = drawing order of objects (bottom first); notes and routes stay above objects
+  as before. Items without `layerId` count as the bottom layer; reordering layers first
+  writes that layer onto them, so their place never changes silently.
+- Hidden layers are not drawn, hit, box-selected or Ctrl+A-selected; locked layers are
+  drawn but not hit or selected. Both drop their items from the selection. The canvas works
+  on a cached projection (`layerView`), so hit testing and drawing stay pure functions.
+- New items go on the **active layer** (UI state, not saved). While it is hidden or locked,
+  the drawing tools refuse to draw and show a bar with "Show and unlock"; "Place on the
+  map" and "Route through these objects" are disabled.
+- Deleting a layer that holds items asks: move them to the layer below (above for the
+  bottom layer) or delete them (with their link lines). Every layer change is one undo step.
+- **Draw order** within a floor and layer is the order in `objects`: front / back / one
+  step (Ctrl+Shift+] / Ctrl+Shift+[ / Ctrl+] / Ctrl+[) reorder only the selected objects
+  inside their own floor and layer group.
+- **Export** takes the shown layers by default; any layers can be picked, and "one file per
+  layer" writes floor × layer files in the same frame so they stack. SVG objects carry
+  `data-layer-id`.
+- **Image library**: category, tags (comma-separated), favorite (listed first), search in
+  name / category / tags, a category / favorites filter and a thumbnail grid. Imports are
+  hashed (SHA-256, Web Crypto) and a picture already in the library is refused with its
+  name. Entries from older files have no hash and are not compared until replaced.
+
 ## Interaction
 
 | Input | Action |
@@ -342,7 +383,9 @@ unique route ids and every route's floor exists.
 | Select tool: square / round handle | Resize / rotate the single selected object |
 | Arrows / Shift+arrows | Nudge the selection by 1 / 5 grid cells |
 | Delete, Backspace | Delete the selection |
-| Ctrl+A | Select everything on the active floor |
+| Ctrl+A | Select everything on the active floor (shown, unlocked layers) |
+| Ctrl+] / Ctrl+[ (Shift: to the front / back) | Draw the selected objects one step above / below |
+| Layers tab: click / double-click a layer | Make it active (new items go there) / rename |
 | Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y | Undo / redo |
 | Ctrl+S | Save now (also inside text fields) |
 | Esc | Cancel the current drag; otherwise clear the selection |
@@ -395,6 +438,13 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
   project units (name, scale, speed) and real sizes in the properties, symmetry axis with
   mirrored copies and an unmatched-object check, routes in SVG / PNG export, schema v5 with
   migration. Not done: a route list panel, sectors / split times, height-aware sight lines.
+- Phase 11: project layers (add above the active one, rename, show / hide, lock, move up /
+  down, duplicate with items and inner link lines, delete with move-or-delete choice),
+  active layer for new items, layer picker for objects / notes / routes, draw order
+  buttons and shortcuts, layer selection and per-layer files in SVG / PNG export, image
+  library categories / tags / favorites / search / filter / thumbnail grid / duplicate
+  check, schema v6 with migration. Not done: per-floor layer visibility, layers for
+  connections, drag-and-drop reordering, duplicate check for images from older files.
 - Not yet: copy / paste / duplicate of objects, editing several objects' properties at
   once, moving objects to another floor; syncing the same project open in two tabs (the
   last save wins).
@@ -415,6 +465,11 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
 - Mirrored copies keep the original's name and field values (e.g. a team field is not
   swapped). Below 1024 px the toolbar drops the Save and Pan buttons (autosave / Ctrl+S,
   Space-drag / middle button / H still work) to fit the Route and Measure tools.
+- Layers are shared by all floors (not per floor). Layer order only orders objects; notes
+  and routes are always drawn above objects. Layer visibility and locks are saved with the
+  project (they are part of the document, so they also undo).
+- New layers are added above the active layer and become active. The default layer has no
+  stored name and shows as "Base" / "ベース".
 
 ## Release (Phase 6)
 
@@ -452,7 +507,7 @@ below with this order; nothing already done is redone:
 11. Layers and asset management (Stages D, C): project layers with show / hide / lock /
     order / duplicate, objects and annotations assigned to layers, per-layer export, safe
     handling on delete; draw order of objects / pictures; image library categories, tags,
-    favorites, search, duplicate detection, thumbnails.
+    favorites, search, duplicate detection, thumbnails — **done (unreleased)**.
 12. Mobile and tablet (Stage E): drawers / bottom sheets on narrow screens, pinch zoom,
     two-finger pan, long-press menu, touch-sized handles, safe areas. Needs real-device checks.
 13. Templates (Stage F): built-in genre templates and user templates, applied without
