@@ -18,11 +18,13 @@ const HexColor = z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, 'Expec
  * `id` is immutable and is the only thing other data refers to.
  * `name` is a free display label ("B1F", "1F", "RF", ...): renaming never breaks references.
  * `level` is the vertical position: 0 = ground, negative = basement, positive = above.
+ * `kind: 'roof'` marks the roof, which is always the topmost floor (at most one).
  */
 export const FloorSchema = z.object({
   id: Id,
   name: z.string(),
   level: z.number().int(),
+  kind: z.enum(['floor', 'roof']),
 });
 
 /**
@@ -60,11 +62,28 @@ export const ProjectSchema = z
   })
   .superRefine((project, ctx) => {
     const floorIds = new Set<string>();
+    const levels = new Set<number>();
     project.floors.forEach((floor, index) => {
       if (floorIds.has(floor.id)) {
         ctx.addIssue({ code: 'custom', message: `Duplicate floor id "${floor.id}"`, path: ['floors', index, 'id'] });
       }
       floorIds.add(floor.id);
+      if (levels.has(floor.level)) {
+        ctx.addIssue({ code: 'custom', message: `Duplicate floor level ${floor.level}`, path: ['floors', index, 'level'] });
+      }
+      levels.add(floor.level);
+    });
+
+    const roofs = project.floors.filter((floor) => floor.kind === 'roof');
+    if (roofs.length > 1) {
+      ctx.addIssue({ code: 'custom', message: 'At most one roof is allowed', path: ['floors'] });
+    }
+    const maxLevel = Math.max(...project.floors.map((floor) => floor.level));
+    roofs.forEach((roof) => {
+      if (roof.level !== maxLevel) {
+        const index = project.floors.indexOf(roof);
+        ctx.addIssue({ code: 'custom', message: 'The roof must be the topmost floor', path: ['floors', index, 'level'] });
+      }
     });
 
     const objectIds = new Set<string>();
@@ -84,6 +103,7 @@ export const ProjectSchema = z
   });
 
 export type Floor = z.infer<typeof FloorSchema>;
+export type FloorKind = Floor['kind'];
 export type MapObject = z.infer<typeof MapObjectSchema>;
 export type MapObjectKind = MapObject['kind'];
 export type GridSettings = z.infer<typeof GridSettingsSchema>;

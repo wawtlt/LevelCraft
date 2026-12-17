@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { IconButton } from '@/components/ui/IconButton';
 import { objectsOnFloor } from '@/core/model/project';
+import { FloorsPanel } from '@/features/floors/FloorsPanel';
 import { formatNumber } from '@/lib/format';
 import { useProjectStore } from '@/stores/projectStore';
 import { EmptyState, PanelSection } from './PanelSection';
@@ -17,34 +17,7 @@ export function LeftSidebar() {
       aria-label={`${t('floors.title')} / ${t('objects.title')}`}
       className="flex w-64 shrink-0 flex-col border-r border-line bg-panel"
     >
-      <PanelSection
-        title={t('floors.title')}
-        icon="layers"
-        className="h-2/5 border-b border-line"
-        actions={<IconButton icon="plus" label={t('floors.add')} notImplemented />}
-      >
-        {project.floors.length === 0 ? (
-          <EmptyState>{t('floors.empty')}</EmptyState>
-        ) : (
-          <ul aria-label={t('floors.title')} className="py-1">
-            {project.floors.map((floor) => {
-              const active = floor.id === activeFloorId;
-              return (
-                <li
-                  key={floor.id}
-                  aria-current={active ? 'true' : undefined}
-                  className={[
-                    'mx-1 flex h-7 items-center rounded-md px-2 text-xs',
-                    active ? 'bg-accent-soft text-fg' : 'text-fg-muted',
-                  ].join(' ')}
-                >
-                  {floor.name}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </PanelSection>
+      <FloorsPanel className="h-[45%] border-b border-line" />
 
       <PanelSection title={t('objects.title')} icon="objects" className="flex-1">
         {objects.length === 0 ? (

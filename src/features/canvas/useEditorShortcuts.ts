@@ -3,10 +3,13 @@ import { useUiStore, type ToolId } from '@/stores/uiStore';
 
 const TOOL_KEYS: Record<string, ToolId> = { v: 'select', h: 'pan', r: 'rect' };
 
+/** Keys typed into fields or inside a modal dialog are not editor shortcuts. */
 function isTextInput(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+    (target.isContentEditable ||
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+      target.closest('dialog[open]') !== null)
   );
 }
 

@@ -8,7 +8,7 @@ function sequentialIds(): () => string {
 }
 
 function sampleProject(): Project {
-  return createProject({ name: 'Test', floorName: '1F', newId: sequentialIds() });
+  return createProject({ name: 'Test', newId: sequentialIds() });
 }
 
 function rect(overrides: Partial<MapObject> = {}): MapObject {
@@ -32,7 +32,7 @@ describe('createProject', () => {
   it('creates a valid project with one ground floor', () => {
     const project = sampleProject();
     expect(project.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(project.floors).toEqual([{ id: 'id-2', name: '1F', level: 0 }]);
+    expect(project.floors).toEqual([{ id: 'id-2', name: '1F', level: 0, kind: 'floor' }]);
     expect(parseProject(project)).toEqual({ ok: true, project });
   });
 });

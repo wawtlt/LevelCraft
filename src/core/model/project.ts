@@ -7,18 +7,15 @@ export const createId: IdGenerator = () => crypto.randomUUID();
 export const DEFAULT_GRID_SIZE = 1;
 export const DEFAULT_OBJECT_FILL = '#4c8dff';
 
-/**
- * A new project with a single ground floor.
- * Provisional until Phase 2 decides the default floor set (see docs/ARCHITECTURE.md).
- */
-export function createProject(options: { name: string; floorName: string; newId?: IdGenerator }): Project {
+/** A new project with a single ground floor "1F" (decided in Phase 2). */
+export function createProject(options: { name: string; newId?: IdGenerator }): Project {
   const newId = options.newId ?? createId;
   return {
     schemaVersion: SCHEMA_VERSION,
     id: newId(),
     name: options.name,
     grid: { size: DEFAULT_GRID_SIZE },
-    floors: [{ id: newId(), name: options.floorName, level: 0 }],
+    floors: [{ id: newId(), name: '1F', level: 0, kind: 'floor' }],
     objects: [],
   };
 }

@@ -8,6 +8,7 @@ export function CanvasStatusBar() {
   const { t } = useTranslation();
   const pointer = useViewportStore((s) => s.pointerWorld);
   const gridSize = useProjectStore((s) => s.project.grid.size);
+  const floorName = useProjectStore((s) => s.project.floors.find((f) => f.id === s.activeFloorId)?.name ?? '');
   const snapToGrid = useUiStore((s) => s.snapToGrid);
 
   return (
@@ -17,6 +18,9 @@ export function CanvasStatusBar() {
     >
       <span data-testid="pointer-position" className="min-w-40 tabular-nums">
         {pointer ? `X ${formatNumber(pointer.x, 2)}  Y ${formatNumber(pointer.y, 2)}` : 'X —  Y —'}
+      </span>
+      <span data-testid="active-floor" className="truncate text-fg">
+        {t('status.floor', { name: floorName })}
       </span>
       <span className="flex-1" />
       <span>{t('status.grid', { size: formatNumber(gridSize) })}</span>

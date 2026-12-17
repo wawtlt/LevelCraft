@@ -8,6 +8,8 @@ export const en = {
   },
   common: {
     notImplemented: '{{label}} — not implemented yet',
+    cancel: 'Cancel',
+    delete: 'Delete',
   },
   toolbar: {
     newProject: 'New project',
@@ -30,8 +32,25 @@ export const en = {
   },
   floors: {
     title: 'Floors',
-    add: 'Add floor',
-    empty: 'No floors yet.',
+    addAbove: 'Floor',
+    addBasement: 'Basement',
+    addRoof: 'Roof',
+    rename: 'Rename floor',
+    renameHint: 'Double-click to rename',
+    nameLabel: 'Floor name',
+    duplicate: 'Duplicate floor (with objects)',
+    delete: 'Delete floor',
+    copyName: '{{name}} copy',
+    objectCount: '{{n}} object(s)',
+    deleteTitle: 'Delete floor',
+    deleteMessage:
+      'Delete "{{name}}"? The {{n}} object(s) on this floor will be deleted too. This cannot be undone.',
+    category: {
+      roof: 'Roof',
+      upper: 'Upper',
+      ground: 'Ground',
+      basement: 'Basement',
+    },
   },
   objects: {
     title: 'Objects',
@@ -41,6 +60,7 @@ export const en = {
     rect: 'Rectangle',
   },
   status: {
+    floor: 'Floor: {{name}}',
     grid: 'Grid {{size}}',
     snapOn: 'Snap on (Alt: off)',
     snapOff: 'Snap off',

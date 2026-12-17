@@ -43,7 +43,11 @@ migration.
   id: string,
   name: string,                       // "" = untitled (UI shows a localized label)
   grid: { size: number },             // map units per cell
-  floors: Array<{ id; name; level }>, // name = display only; level: 0 ground, <0 basement
+  floors: Array<{
+    id; name;                         // name = display only
+    level;                            // 0 ground, <0 basement, >0 upper (contiguous)
+    kind: 'floor' | 'roof';           // at most one roof, always the topmost level
+  }>,
   objects: Array<{
     id; floorId;                      // floor referenced by id only
     kind: 'rect'; name;
@@ -56,8 +60,26 @@ migration.
 }
 ```
 
-Cross-reference rules checked by the schema: unique floor ids, unique object ids, every
-object's `floorId` exists. Inter-floor `connections` are added in Phase 3.
+Cross-reference rules checked by the schema: unique floor ids and levels, at most one
+roof on the top level, unique object ids, every object's `floorId` exists. Inter-floor
+`connections` are added in Phase 3.
+
+## Floors (Phase 2, `core/model/floors.ts`)
+
+- A new project starts with **1F only** (decided).
+- Levels are renumbered after every operation (`normalizeLevels`): basements -1, -2, …;
+  ground and above 0, 1, 2, …; the roof sits on top. The ground floor stays at level 0.
+- **Automatic names follow levels, custom names never change.** A floor whose name equals
+  its automatic label (`1F`, `B2F`, `RF`, …) is relabeled when its level changes; any
+  name the user typed is kept as is. Everything refers to floors by id, so neither
+  renumbering nor renaming breaks references.
+- Add: "Floor" (above the highest regular floor; the roof moves up), "Basement" (below
+  the deepest), "Roof" (once).
+- Duplicate: copies the floor and its objects (new ids, deep-copied `properties`) directly
+  above the source — directly below it for basements. The roof cannot be duplicated.
+- Delete: removes the floor and its objects; asks for confirmation when objects would be
+  lost. The last remaining floor cannot be deleted. The floor below becomes active.
+- Rename: double-click a floor (or the pencil button). Empty names are ignored.
 
 ## Interaction (Phase 1)
 
@@ -80,18 +102,19 @@ Pointer handling is in `features/canvas/useCanvasInteraction.ts`; placement math
 - Phase 0: layout, theme, i18n (en/ja).
 - Phase 1: grid, snap, free placement, zoom/pan, rectangle placement, object list,
   pointer position in the status bar.
-- Not yet: selecting / moving / editing objects (Phase 4), floors management (Phase 2),
-  saving (Phase 5 — reloading the page loses the project for now).
+- Phase 2: floors — add (floor / basement / roof), duplicate, delete, rename, switch the
+  active floor; objects are placed on and shown for the active floor only.
+- Not yet: inter-floor connections (Phase 3), selecting / moving / editing objects and
+  undo (Phase 4), saving (Phase 5 — reloading the page loses the project for now).
 
 ## Provisional decisions (confirm or change)
 
 - Map unit is abstract; default grid size = 1 unit; 1 unit = 32 px at 100%.
 - Object position = center (matches most engines' transforms).
-- A new project starts with a single floor "1F" (level 0) until Phase 2 defines presets.
-- Default object names are generated in the current UI language ("Rectangle 1" / "矩形 1")
-  and stored as normal user data.
+- Default object and copied-floor names are generated in the current UI language
+  ("Rectangle 1" / "矩形 1", "Lobby copy" / "Lobby のコピー") and stored as user data.
 
 ## Open questions
 
 - License for the open-source release (MIT / Apache-2.0 / ...).
-- Floor presets: which floors a new project starts with (e.g. B1F / 1F / RF).
+- Showing the floor below as a faint overlay ("onion skin") to help line floors up.
